@@ -2,7 +2,11 @@
 
 AgentSphere CLI - 管理华为云 AgentSphere 沙箱实例的命令行工具
 
-## 快速安装（一行命令）
+## 推荐安装方式：GitHub 一键安装脚本
+
+推荐使用本仓库提供的一键安装脚本，无需手动克隆仓库或安装 Python 依赖。脚本直接从 GitHub 下载并完成 CLI、依赖和交互式凭证配置。
+
+macOS / Linux（Bash）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/install.sh | bash
@@ -17,7 +21,8 @@ irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/instal
 可选环境变量：`SKIP_PATCH=1`（跳过华为 E2B SDK patch，默认安装；login 功能需要 patch）、`SKIP_LOGIN=1`（只装核心功能，不含 e2b 和 patch）、`NO_CONFIG=1`（跳过凭证配置询问）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/install.sh | bash
+# 示例：只安装核心功能
+SKIP_LOGIN=1 curl -fsSL https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/install.sh | bash
 ```
 
 安装过程中会交互式询问 API Key、区域、数据面网关域名（均会给出默认值或获取方式提示）并自动写入配置；非交互环境下自动跳过。
@@ -49,14 +54,9 @@ irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/uninst
 
 ## 安装与使用
 
-从 PyPI 安装（无需 clone 仓库）：
+推荐直接使用上方的 GitHub 一键安装脚本。安装完成后，可以直接运行 `agentsphere` 命令。
 
-```bash
-uv tool install "agentsphere-cli[login]"   # 推荐
-pip install "agentsphere-cli[login]"
-```
-
-从源码运行：
+以下示例使用 `uv run`，适用于从源码开发和调试：
 
 ```bash
 git clone https://github.com/bjshenzhongwei/agentsphere-cli.git
@@ -202,7 +202,9 @@ uv run agentsphere sandbox login <沙箱ID> --sandbox-url https://<网关域名>
 uv run pytest
 ```
 
-## 安装（发布后）
+## 其他安装方式（可选）
+
+如果不使用 GitHub 一键安装脚本，也可以通过 PyPI 安装：
 
 ```bash
 # 从 PyPI 安装（核心功能）
