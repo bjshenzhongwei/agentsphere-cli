@@ -18,7 +18,7 @@ def region_list(output):
         for code, name in sorted(REGIONS.items())
     ]
     if output == "json":
-        emit_json(build_envelope("agentsphere region list", items))
+        emit_json(build_envelope("ags region list", items))
     else:
         click.echo(f"{'区域':<16}{'名称':<14}API 访问地址")
         for item in items:

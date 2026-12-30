@@ -9,7 +9,7 @@ from .config import config_path, load_config
 
 
 @click.group()
-@click.version_option(__version__, prog_name="agentsphere")
+@click.version_option(__version__, prog_name="ags")
 @click.pass_context
 def cli(ctx):
     """AgentSphere CLI - 管理华为云 AgentSphere 沙箱实例。"""

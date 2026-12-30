@@ -1,4 +1,6 @@
 import json
+import tomllib
+from pathlib import Path
 
 import httpx
 import pytest
@@ -265,7 +267,7 @@ def test_sandbox_list_json_includes_pagination(isolated_env, monkeypatch):
     result = runner.invoke(cli, ["sandbox", "list", "-o", "json", "--limit", "20"])
     assert result.exit_code == 0, all_output(result)
     envelope = json.loads(result.output)
-    assert envelope["Meta"]["Command"] == "agentsphere sandbox list"
+    assert envelope["Meta"]["Command"] == "ags sandbox list"
     assert envelope["Data"] == {
         "Items": [{"sandboxID": "sbx-123", "state": "running"}],
         "Pagination": {"Limit": 20, "NextToken": "next-456"},
@@ -530,7 +532,7 @@ def test_sandbox_create_json_envelope(isolated_env, monkeypatch):
     result = runner.invoke(cli, ["sandbox", "create", "--template", "tpl-123", "-o", "json"])
     assert result.exit_code == 0, all_output(result)
     envelope = json.loads(result.output)
-    assert envelope["Meta"]["Command"] == "agentsphere sandbox create"
+    assert envelope["Meta"]["Command"] == "ags sandbox create"
     assert envelope["Data"]["sandboxID"] == "sbx-abc"
 
 
@@ -609,3 +611,11 @@ def test_version_flag(isolated_env):
     runner = CliRunner()
     result = runner.invoke(cli, ["--version"])
     assert result.exit_code == 0
+    assert result.output.startswith("ags, version ")
+
+
+def test_console_scripts_expose_ags_and_legacy_alias():
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
+    scripts = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["scripts"]
+    assert scripts["ags"] == "agentsphere_cli.main:main"
+    assert scripts["agentsphere"] == "agentsphere_cli.main:main"

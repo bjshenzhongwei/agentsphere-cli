@@ -123,11 +123,11 @@ def _region_help() -> dict:
 def require_credentials(settings: Settings) -> None:
     if not settings.api_key:
         raise ConfigError(
-            "缺少 API Key：请通过 --api-key 参数、运行 agentsphere init 配置，"
+            "缺少 API Key：请通过 --api-key 参数、运行 ags init 配置，"
             "或设置环境变量 AGENTSPHERE_API_KEY（配置文件优先于环境变量）"
         )
     if not settings.api_url:
         raise ConfigError(
             "缺少 API 访问地址：请通过 --api-url/--region 参数、环境变量 "
-            "AGENTSPHERE_API_URL/AGENTSPHERE_REGION 或运行 agentsphere init 进行配置"
+            "AGENTSPHERE_API_URL/AGENTSPHERE_REGION 或运行 ags init 进行配置"
         )

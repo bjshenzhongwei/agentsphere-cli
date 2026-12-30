@@ -44,7 +44,7 @@ def init(ctx, api_key, region, api_url, sandbox_url, force, output):
         "api_key": mask_secret(api_key),
     }
     if output == "json":
-        emit_json(build_envelope("agentsphere init", data))
+        emit_json(build_envelope("ags init", data))
     else:
         click.echo(f"配置已写入 {written}")
         click.echo(f"  区域:     {region or '-'}")

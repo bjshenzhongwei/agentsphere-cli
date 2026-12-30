@@ -30,7 +30,7 @@ def config_show(ctx, output):
         "sandbox_url": settings.sandbox_url,
     }
     if output == "json":
-        emit_json(build_envelope("agentsphere config show", data))
+        emit_json(build_envelope("ags config show", data))
     else:
         click.echo(f"配置文件: {data['config_path']}")
         click.echo(f"  API Key:     {data['api_key'] or '(未配置)'}")

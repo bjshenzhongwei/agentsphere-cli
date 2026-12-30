@@ -151,7 +151,7 @@ def sandbox_list(
         "Items": items,
         "Pagination": {"Limit": limit, "NextToken": following_token},
     }
-    envelope = build_envelope("agentsphere sandbox list", data)
+    envelope = build_envelope("ags sandbox list", data)
     if output == "json" or jq_expr:
         emit_json(envelope, jq_expr)
     else:
@@ -201,7 +201,7 @@ def sandbox_delete(
             "FailedIDs": [],
             "Errors": [],
         }
-        envelope = build_envelope("agentsphere sandbox delete", data)
+        envelope = build_envelope("ags sandbox delete", data)
         if output == "json" or jq_expr:
             emit_json(envelope, jq_expr)
         else:
@@ -246,7 +246,7 @@ def sandbox_delete(
         "Errors": errors,
     }
     if output == "json" or jq_expr:
-        emit_json(build_envelope("agentsphere sandbox delete", data), jq_expr)
+        emit_json(build_envelope("ags sandbox delete", data), jq_expr)
     else:
         if deleted_ids:
             click.echo(f"已删除 {len(deleted_ids)} 个沙箱：")
@@ -299,12 +299,12 @@ def create(ctx, template_id, timeout, auto_pause, name, envs, metas, api_key, ap
         result = client.create_sandbox(payload)
 
     if output == "json":
-        emit_json(build_envelope("agentsphere sandbox create", result), jq_expr)
+        emit_json(build_envelope("ags sandbox create", result), jq_expr)
         return
     if jq_expr:
         from ..output import query_json
 
-        value = query_json(build_envelope("agentsphere sandbox create", result), jq_expr)
+        value = query_json(build_envelope("ags sandbox create", result), jq_expr)
         click.echo(value)
         return
 
@@ -347,12 +347,12 @@ def pause(ctx, sandbox_id, memory, api_key, api_url, region, output, jq_expr):
         "memory": memory,
     }
     if output == "json":
-        emit_json(build_envelope("agentsphere sandbox pause", data), jq_expr)
+        emit_json(build_envelope("ags sandbox pause", data), jq_expr)
         return
     if jq_expr:
         from ..output import query_json
 
-        value = query_json(build_envelope("agentsphere sandbox pause", data), jq_expr)
+        value = query_json(build_envelope("ags sandbox pause", data), jq_expr)
         click.echo(value)
         return
     click.echo("沙箱暂停成功。")
@@ -429,14 +429,14 @@ def login(ctx, sandbox_id, user, cwd, api_key, api_url, region, sandbox_url):
     if not settings.api_url:
         raise ConfigError(
             "缺少 API 访问地址：请通过 --api-url/--region 参数、环境变量 "
-            "AGENTSPHERE_API_URL/AGENTSPHERE_REGION 或运行 agentsphere init 进行配置"
+            "AGENTSPHERE_API_URL/AGENTSPHERE_REGION 或运行 ags init 进行配置"
         )
     if not settings.sandbox_url:
         raise ConfigError(
             "缺少数据面访问地址（入站网关公网域名）：请在 AgentSphere 控制台的“沙箱模板”详情页"
             " → 网络配置 → 入站网关“公网域名”中查看（格式 https://<域名>.huaweicloud-agentnetwork.com，"
             "须与模板绑定的网关一致），然后通过 --sandbox-url 参数、环境变量 AGENTSPHERE_SANDBOX_URL"
-            "（或 E2B_SANDBOX_URL）或 agentsphere init --sandbox-url 配置。"
+            "（或 E2B_SANDBOX_URL）或 ags init --sandbox-url 配置。"
             "详见 https://support.huaweicloud.com/sdkreference-agentsphere/agentsphere_05_0001.html"
         )
 

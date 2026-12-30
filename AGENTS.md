@@ -12,7 +12,7 @@ Use Python 3.11 or newer and `uv`:
 uv sync --extra login                       # Install development and login dependencies
 uv run pytest -q                            # Run the full test suite
 uv run pytest tests/test_cli.py -q          # Run one test module
-uv run agentsphere --help                   # Run the CLI from the checkout
+uv run ags --help                           # Run the CLI from the checkout
 uv build                                    # Build wheel and source distributions in dist/
 ```
 

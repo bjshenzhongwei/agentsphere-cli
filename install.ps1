@@ -79,12 +79,12 @@ if (-not $NoConfig) {
         if (-not [string]::IsNullOrWhiteSpace($sandboxUrl)) {
             $initArgs += @("--sandbox-url", $sandboxUrl)
         }
-        agentsphere @initArgs
+        ags @initArgs
     }
 }
 
-Write-Info "已安装: $(agentsphere --version)"
+Write-Info "已安装: $(ags --version)"
 if (-not (Test-Path (Join-Path $env:USERPROFILE ".agentsphere\config.toml"))) {
-    Write-Info "下一步: agentsphere init --api-key <你的API Key> --region <区域>"
+    Write-Info "下一步: ags init --api-key <你的API Key> --region <区域>"
 }
 Write-Info "文档: https://github.com/bjshenzhongwei/agentsphere-cli"

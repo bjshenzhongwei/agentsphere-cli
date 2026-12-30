@@ -20,7 +20,8 @@ login = [
 ]
 
 [project.scripts]
-agentsphere = "agentsphere_cli.main:main"
+ags = "agentsphere_cli.main:main"
+agentsphere = "agentsphere_cli.main:main"  # Backward-compatible alias
 
 [dependency-groups]
 dev = [

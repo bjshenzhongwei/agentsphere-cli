@@ -54,7 +54,7 @@ configure_credentials() {
     return
   fi
   if [ "$INTERACTIVE" != "1" ]; then
-    info "非交互环境，跳过凭证配置（稍后可运行 agentsphere init）"
+    info "非交互环境，跳过凭证配置（稍后可运行 ags init）"
     return
   fi
 
@@ -101,13 +101,13 @@ configure_credentials() {
   if [ -n "$force_arg" ]; then
     init_args+=("$force_arg")
   fi
-  agentsphere "${init_args[@]}"
+  ags "${init_args[@]}"
 }
 
 configure_credentials
 
-info "已安装: $(agentsphere --version)"
+info "已安装: $(ags --version)"
 if [ ! -f "${HOME}/.agentsphere/config.toml" ]; then
-  info "下一步: agentsphere init --api-key <你的API Key> --region <区域>"
+  info "下一步: ags init --api-key <你的API Key> --region <区域>"
 fi
 info "文档: https://github.com/bjshenzhongwei/agentsphere-cli"

@@ -1,4 +1,4 @@
-# agentsphere-cli
+# agentsphere-cli（`ags`）
 
 AgentSphere CLI - 管理华为云 AgentSphere 沙箱实例的命令行工具
 
@@ -43,18 +43,18 @@ irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/uninst
 
 ## 功能
 
-- `agentsphere init` - 初始化凭证，写入 `~/.agentsphere/config.toml`
-- `agentsphere config show|set|unset` - 管理本地配置
-- `agentsphere region list` - 查询支持的区域及 API 地址
-- `agentsphere sandbox list` - 查询和过滤沙箱实例（ListSandboxes API）
-- `agentsphere sandbox delete` - 删除一个或多个沙箱实例（DeleteSandbox API）
-- `agentsphere sandbox create` - 基于模板创建沙箱实例（CreateSandbox API）
-- `agentsphere sandbox pause` - 暂停沙箱实例（PauseSandbox API）
-- `agentsphere sandbox login` - 登录沙箱实例，获得交互式终端（基于 E2B SDK PTY，对应 agr instance login；需安装 login 可选依赖）
+- `ags init` - 初始化凭证，写入 `~/.agentsphere/config.toml`
+- `ags config show|set|unset` - 管理本地配置
+- `ags region list` - 查询支持的区域及 API 地址
+- `ags sandbox list` - 查询和过滤沙箱实例（ListSandboxes API）
+- `ags sandbox delete` - 删除一个或多个沙箱实例（DeleteSandbox API）
+- `ags sandbox create` - 基于模板创建沙箱实例（CreateSandbox API）
+- `ags sandbox pause` - 暂停沙箱实例（PauseSandbox API）
+- `ags sandbox login` - 登录沙箱实例，获得交互式终端（基于 E2B SDK PTY，对应 agr instance login；需安装 login 可选依赖）
 
 ## 安装与使用
 
-推荐直接使用上方的 GitHub 一键安装脚本。安装完成后，可以直接运行 `agentsphere` 命令。
+推荐直接使用上方的 GitHub 一键安装脚本。安装完成后，可以直接运行 `ags` 命令；旧命令名 `agentsphere` 保留为兼容别名。
 
 以下示例使用 `uv run`，适用于从源码开发和调试：
 
@@ -69,50 +69,50 @@ uv sync --extra login
 # 连接 AgentSphere 沙箱还需安装华为官方 E2B SDK patch（见“登录沙箱说明”）
 
 # 初始化凭证（API Key 在 AgentSphere 控制台“API Key管理”页面创建）
-uv run agentsphere init --api-key <你的API Key> --region cn-north-4
+uv run ags init --api-key <你的API Key> --region cn-north-4
 
 # 查看当前配置
-uv run agentsphere config show
+uv run ags config show
 
 # 列出沙箱实例（文本摘要）
-uv run agentsphere sandbox list
+uv run ags sandbox list
 
 # 过滤并输出 JSON
-uv run agentsphere sandbox list --state running --template <模板ID> --limit 20 -o json
+uv run ags sandbox list --state running --template <模板ID> --limit 20 -o json
 
 # 只提取沙箱 ID
-uv run agentsphere sandbox list -o json --jq '.Data.Items[0].sandboxID'
+uv run ags sandbox list -o json --jq '.Data.Items[0].sandboxID'
 
 # 自动获取所有匹配的分页
-uv run agentsphere sandbox list --all -o json
+uv run ags sandbox list --all -o json
 
 # 预览将要删除的沙箱（不发送删除请求）
-uv run agentsphere sandbox delete <沙箱ID> --dry-run
+uv run ags sandbox delete <沙箱ID> --dry-run
 
 # 删除沙箱；交互终端中会要求确认
-uv run agentsphere sandbox delete <沙箱ID>
+uv run ags sandbox delete <沙箱ID>
 
 # 脚本中批量幂等删除
-uv run agentsphere sandbox delete <沙箱ID1> <沙箱ID2> --yes --ignore-not-found -o json
+uv run ags sandbox delete <沙箱ID1> <沙箱ID2> --yes --ignore-not-found -o json
 
 # 创建沙箱实例
-uv run agentsphere sandbox create --template <模板ID> --timeout 300 --auto-pause
+uv run ags sandbox create --template <模板ID> --timeout 300 --auto-pause
 
 # JSON 输出 + 点路径过滤
-uv run agentsphere sandbox create --template <模板ID> -o json --jq '.Data.sandboxID'
+uv run ags sandbox create --template <模板ID> -o json --jq '.Data.sandboxID'
 
 # 暂停沙箱实例（--no-memory 只保存文件系统状态，默认保存文件系统 + 内存状态）
-uv run agentsphere sandbox pause <沙箱ID>
-uv run agentsphere sandbox pause <沙箱ID> --no-memory
+uv run ags sandbox pause <沙箱ID>
+uv run ags sandbox pause <沙箱ID> --no-memory
 
 # 登录沙箱实例（交互式终端；需配置数据面网关域名，见下方说明）
-uv run agentsphere sandbox login <沙箱ID>
-uv run agentsphere sandbox login <沙箱ID> --user root --cwd /app
+uv run ags sandbox login <沙箱ID>
+uv run ags sandbox login <沙箱ID> --user root --cwd /app
 ```
 
 ### 沙箱列表说明
 
-`agentsphere sandbox list` 对应华为云 [查询沙箱列表 - ListSandboxes](https://support.huaweicloud.com/api-agentsphere/ListSandboxes.html)，支持以下过滤与分页参数：
+`ags sandbox list` 对应华为云 [查询沙箱列表 - ListSandboxes](https://support.huaweicloud.com/api-agentsphere/ListSandboxes.html)，支持以下过滤与分页参数：
 
 | 参数 | 说明 |
 | --- | --- |
@@ -131,7 +131,7 @@ JSON 输出沿用统一信封，`Data.Items` 为当前页的沙箱数组，`Data
 
 ### 沙箱删除说明
 
-`agentsphere sandbox delete SANDBOX_ID [SANDBOX_ID...]` 对应华为云 [删除沙箱 - DeleteSandbox](https://support.huaweicloud.com/api-agentsphere/DeleteSandbox.html)。删除不可恢复，脚本中可使用 `--ignore-not-found` 将“沙箱不存在或已终止”视为成功。
+`ags sandbox delete SANDBOX_ID [SANDBOX_ID...]` 对应华为云 [删除沙箱 - DeleteSandbox](https://support.huaweicloud.com/api-agentsphere/DeleteSandbox.html)。删除不可恢复，脚本中可使用 `--ignore-not-found` 将“沙箱不存在或已终止”视为成功。
 
 - 交互终端默认显示目标列表并要求确认，`-y` / `--yes` 可跳过确认；标准输入不是终端时自动跳过确认。
 - `--dry-run` 只显示目标列表，不调用 API，也不要求凭证。
@@ -159,10 +159,10 @@ uv pip install ./agentsphere_e2b_patch-0.2.0-py3-none-any.whl
 export AGENTSPHERE_SANDBOX_URL=https://<网关域名>.huaweicloud-agentnetwork.com
 
 # 方式二：写入配置
-uv run agentsphere init --api-key <KEY> --region cn-north-4 --sandbox-url https://<网关域名>.huaweicloud-agentnetwork.com
+uv run ags init --api-key <KEY> --region cn-north-4 --sandbox-url https://<网关域名>.huaweicloud-agentnetwork.com
 
 # 方式三：命令行参数
-uv run agentsphere sandbox login <沙箱ID> --sandbox-url https://<网关域名>.huaweicloud-agentnetwork.com
+uv run ags sandbox login <沙箱ID> --sandbox-url https://<网关域名>.huaweicloud-agentnetwork.com
 ```
 
 网关域名获取方式：AgentSphere 控制台 → 沙箱模板 → 模板详情 → 网络配置 → 入站网关的"公网域名"（格式 `https://<域名>.huaweicloud-agentnetwork.com`，须与模板绑定的网关一致）。详见[配置本地E2B SDK执行环境](https://support.huaweicloud.com/sdkreference-agentsphere/agentsphere_05_0001.html)。
@@ -216,7 +216,7 @@ uv tool install agentsphere-cli
 pip install agentsphere-cli[login]
 
 # 不安装，直接运行
-uvx --from agentsphere-cli agentsphere region list
+uvx --from agentsphere-cli ags region list
 ```
 
 ## 发布（Release）

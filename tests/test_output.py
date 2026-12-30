@@ -7,8 +7,8 @@ from agentsphere_cli.output import build_envelope, emit_json, query_json
 
 
 def test_build_envelope():
-    env = build_envelope("agentsphere sandbox create", {"sandboxID": "sbx-1"})
-    assert env["Meta"]["Command"] == "agentsphere sandbox create"
+    env = build_envelope("ags sandbox create", {"sandboxID": "sbx-1"})
+    assert env["Meta"]["Command"] == "ags sandbox create"
     assert env["Meta"]["Channel"] == "stable"
     assert env["Warnings"] == []
     assert env["Data"] == {"sandboxID": "sbx-1"}
