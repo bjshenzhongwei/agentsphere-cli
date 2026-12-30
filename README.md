@@ -1,0 +1,189 @@
+# agentsphere-cli
+
+AgentSphere CLI - 管理华为云 AgentSphere 沙箱实例的命令行工具
+
+## 快速安装（一行命令）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/install.sh | bash
+```
+
+Windows（PowerShell）：
+
+```powershell
+irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/install.ps1 | iex
+```
+
+可选环境变量：`SKIP_PATCH=1`（跳过华为 E2B SDK patch，默认安装；login 功能需要 patch）、`SKIP_LOGIN=1`（只装核心功能，不含 e2b 和 patch）、`NO_CONFIG=1`（跳过凭证配置询问）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/install.sh | bash
+```
+
+安装过程中会交互式询问 API Key、区域、数据面网关域名（均会给出默认值或获取方式提示）并自动写入配置；非交互环境下自动跳过。
+
+## 卸载
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/uninstall.sh | bash
+```
+
+Windows（PowerShell）：
+
+```powershell
+irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/uninstall.ps1 | iex
+```
+
+卸载 CLI 工具；对配置目录 `~/.agentsphere`（含 API Key）会询问是否删除（`NO_CONFIRM=1` 直接删除，`KEEP_CONFIG=1` 保留）。
+
+## 功能
+
+- `agentsphere init` - 初始化凭证，写入 `~/.agentsphere/config.toml`
+- `agentsphere config show|set|unset` - 管理本地配置
+- `agentsphere region list` - 查询支持的区域及 API 地址
+- `agentsphere sandbox create` - 基于模板创建沙箱实例（CreateSandbox API）
+- `agentsphere sandbox pause` - 暂停沙箱实例（PauseSandbox API）
+- `agentsphere sandbox login` - 登录沙箱实例，获得交互式终端（基于 E2B SDK PTY，对应 agr instance login；需安装 login 可选依赖）
+
+## 安装与使用
+
+从 PyPI 安装（无需 clone 仓库）：
+
+```bash
+uv tool install "agentsphere-cli[login]"   # 推荐
+pip install "agentsphere-cli[login]"
+```
+
+从源码运行：
+
+```bash
+git clone https://github.com/bjshenzhongwei/agentsphere-cli.git
+cd agentsphere-cli
+uv sync
+
+# login 功能需安装可选依赖
+uv sync --extra login
+
+# 连接 AgentSphere 沙箱还需安装华为官方 E2B SDK patch（见“登录沙箱说明”）
+
+# 初始化凭证（API Key 在 AgentSphere 控制台“API Key管理”页面创建）
+uv run agentsphere init --api-key <你的API Key> --region cn-north-4
+
+# 查看当前配置
+uv run agentsphere config show
+
+# 创建沙箱实例
+uv run agentsphere sandbox create --template <模板ID> --timeout 300 --auto-pause
+
+# JSON 输出 + 点路径过滤
+uv run agentsphere sandbox create --template <模板ID> -o json --jq '.Data.sandboxID'
+
+# 暂停沙箱实例（--no-memory 只保存文件系统状态，默认保存文件系统 + 内存状态）
+uv run agentsphere sandbox pause <沙箱ID>
+uv run agentsphere sandbox pause <沙箱ID> --no-memory
+
+# 登录沙箱实例（交互式终端；需配置数据面网关域名，见下方说明）
+uv run agentsphere sandbox login <沙箱ID>
+uv run agentsphere sandbox login <沙箱ID> --user root --cwd /app
+```
+
+### 登录沙箱（login）说明
+
+login 基于 E2B SDK 的 PTY 能力实现交互式终端。
+
+**安装 E2B SDK 及华为官方 patch**（patch 会把流量访问令牌自动注入 envd 请求头，来源见[配置本地E2B SDK执行环境](https://support.huaweicloud.com/sdkreference-agentsphere/agentsphere_05_0001.html)）：
+
+```bash
+uv sync --extra login
+
+# 下载并安装华为官方 E2B SDK patch
+curl -fLO https://cci-cn-south-4.obs.cn-south-4.myhuaweicloud.com/agentsphere-e2b-patch/agentsphere_e2b_patch-0.2.0-py3-none-any.whl
+uv pip install ./agentsphere_e2b_patch-0.2.0-py3-none-any.whl
+```
+
+**配置数据面访问地址**（入站网关公网域名）：
+
+```bash
+# 方式一：环境变量
+export AGENTSPHERE_SANDBOX_URL=https://<网关域名>.huaweicloud-agentnetwork.com
+
+# 方式二：写入配置
+uv run agentsphere init --api-key <KEY> --region cn-north-4 --sandbox-url https://<网关域名>.huaweicloud-agentnetwork.com
+
+# 方式三：命令行参数
+uv run agentsphere sandbox login <沙箱ID> --sandbox-url https://<网关域名>.huaweicloud-agentnetwork.com
+```
+
+网关域名获取方式：AgentSphere 控制台 → 沙箱模板 → 模板详情 → 网络配置 → 入站网关的"公网域名"（格式 `https://<域名>.huaweicloud-agentnetwork.com`，须与模板绑定的网关一致）。详见[配置本地E2B SDK执行环境](https://support.huaweicloud.com/sdkreference-agentsphere/agentsphere_05_0001.html)。
+登录后输入 `exit` 或按 Ctrl+D 退出；终端窗口尺寸变化会自动同步（resize）。
+
+#### login 已知环境限制
+
+- 部分企业网络安全设备可能对 `*.huaweicloud-agentnetwork.com` 弹出风险提醒（302 重定向）：在浏览器中访问一次网关域名并点击"接受风险并访问"，或申请加白名单。
+- PTY 输出依赖流式 HTTP 响应：部分网络环境可能对流式响应做 buffering，导致输出无法实时返回（症状：连接成功但终端无回显）。
+- 沙箱镜像需存在登录用户（默认 `root`）及其可写的工作目录（默认 `/`），否则用 `--user`/`--cwd` 指定。
+
+## 凭证解析优先级
+
+命令行参数 > 配置文件 `~/.agentsphere/config.toml` > 环境变量（`AGENTSPHERE_API_KEY`，兼容 `E2B_API_KEY`；
+`AGENTSPHERE_API_URL`/`AGENTSPHERE_REGION`，兼容 `E2B_API_URL`；环境变量作为兜底）。
+
+## 沙箱创建参数
+
+| 参数 | 说明 |
+| --- | --- |
+| `--template` | 必填，模板 ID，支持 `模板ID:快照ID` 格式 |
+| `--timeout` | 初始存活时长（秒），1-1296000，默认 60 |
+| `--auto-pause/--no-auto-pause` | 超时后自动暂停沙箱（默认关闭，超时终止） |
+| `--name` | 沙箱名称（DNS 标签格式，最长 56 字符） |
+| `--env KEY=VALUE` | 环境变量，可重复，最多 50 条 |
+| `--metadata KEY=VALUE` | 元数据，可重复，最多 100 条 |
+
+## 退出码
+
+- `0` 成功
+- `1` 通用错误（API 调用失败、网络错误等）
+- `2` 配置错误（缺少凭证、参数非法等）
+
+## 测试
+
+```bash
+uv run pytest
+```
+
+## 安装（发布后）
+
+```bash
+# 从 PyPI 安装（核心功能）
+pip install agentsphere-cli
+# 或
+uv tool install agentsphere-cli
+
+# 含 login 功能
+pip install agentsphere-cli[login]
+
+# 不安装，直接运行
+uvx --from agentsphere-cli agentsphere region list
+```
+
+## 发布（Release）
+
+1. 本地构建：`uv build`（生成 `dist/*.whl` 和 `dist/*.tar.gz`）
+2. 推送 tag 自动触发 `.github/workflows/release.yml`（测试 → 构建 → 发布 PyPI → 创建 GitHub Release 并附产物）：
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+   PyPI 发布采用 Trusted Publishing（无需 token）。首次发布前需在 PyPI 一次性配置：
+   - 登录 [pypi.org](https://pypi.org) → 账户设置 → **Publishing** → **Add a new pending publisher**
+   - 填写 PyPI project name（`agentsphere-cli`）、Owner（GitHub 用户名）、Repository（`agentsphere-cli`）、Workflow name（`release.yml`）、Environment（`pypi`）
+   - （可选）在 GitHub 仓库 Settings → Environments 创建名为 `pypi` 的 environment
+3. 本地手动发布（备选）：
+   ```bash
+   uv build
+   uv publish --token pypi-xxxx   # token 在 PyPI 账户 Settings → API tokens 生成
+   ```
+
+## License
+
+[MIT](LICENSE)

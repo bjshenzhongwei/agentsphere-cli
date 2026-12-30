@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local artifacts
+.playwright-cli/
+.pytest_cache/
+.idea/
+.opencode/
+
+# Local binary assets (see README for download instructions)
+*.whl
