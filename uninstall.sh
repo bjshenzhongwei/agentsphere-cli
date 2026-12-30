@@ -10,7 +10,7 @@
 info() { printf '\033[1;32m[uninstall]\033[0m %s\n' "$*"; }
 
 INTERACTIVE=0
-if [ -r /dev/tty ] && exec 3</dev/tty 2>/dev/null; then
+if { exec 3<>/dev/tty; } 2>/dev/null; then
   INTERACTIVE=1
 fi
 
