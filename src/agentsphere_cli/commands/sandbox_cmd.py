@@ -158,6 +158,113 @@ def sandbox_list(
         _print_sandbox_list(items, following_token)
 
 
+def _stdin_is_tty() -> bool:
+    try:
+        return sys.stdin.isatty()
+    except (AttributeError, OSError):
+        return False
+
+
+@sandbox.command("delete")
+@click.argument("sandbox_ids", nargs=-1, required=True)
+@click.option("-y", "--yes", is_flag=True, help="跳过交互式删除确认")
+@click.option("--dry-run", is_flag=True, help="只显示将删除的沙箱，不发送删除请求")
+@click.option("--ignore-not-found", is_flag=True, help="将沙箱不存在或已终止视为成功")
+@click.option("--api-key", default=None, help="AgentSphere API Key（优先级高于环境变量和配置文件）")
+@click.option("--api-url", default=None, help="AgentSphere API 访问地址（优先级高于环境变量和配置文件）")
+@click.option("--region", default=None, help="区域，如 cn-north-4（用于推导 API 地址）")
+@click.option("-o", "--output", type=click.Choice(["text", "json"]), default="text", help="输出格式")
+@click.option("--jq", "jq_expr", default=None, help="对 JSON 输出应用点路径过滤，如 .Data.Deleted")
+@click.pass_context
+def sandbox_delete(
+    ctx,
+    sandbox_ids,
+    yes,
+    dry_run,
+    ignore_not_found,
+    api_key,
+    api_url,
+    region,
+    output,
+    jq_expr,
+):
+    """删除一个或多个沙箱实例（对应 AgentSphere DeleteSandbox API）。"""
+    sandbox_ids = list(dict.fromkeys(sandbox_ids))
+    if dry_run:
+        data = {
+            "Deleted": 0,
+            "Failed": 0,
+            "DryRun": True,
+            "SandboxIDs": sandbox_ids,
+            "DeletedIDs": [],
+            "NotFoundIDs": [],
+            "FailedIDs": [],
+            "Errors": [],
+        }
+        envelope = build_envelope("agentsphere sandbox delete", data)
+        if output == "json" or jq_expr:
+            emit_json(envelope, jq_expr)
+        else:
+            click.echo(
+                f"Dry run：将删除以下 {len(sandbox_ids)} 个沙箱（未发送删除请求）："
+            )
+            for sandbox_id in sandbox_ids:
+                click.echo(f"  - {sandbox_id}")
+        return
+
+    if not yes and _stdin_is_tty():
+        click.echo("以下沙箱将被永久删除，且无法恢复：")
+        for sandbox_id in sandbox_ids:
+            click.echo(f"  - {sandbox_id}")
+        click.confirm(f"确认删除这 {len(sandbox_ids)} 个沙箱吗?", default=False, abort=True)
+
+    deleted_ids = []
+    not_found_ids = []
+    failed_ids = []
+    errors = []
+    with _build_client(ctx, api_key, api_url, region) as client:
+        for sandbox_id in sandbox_ids:
+            try:
+                client.delete_sandbox(sandbox_id)
+            except ApiError as e:
+                if e.status_code == 404 and ignore_not_found:
+                    not_found_ids.append(sandbox_id)
+                else:
+                    failed_ids.append(sandbox_id)
+                    errors.append({"sandboxID": sandbox_id, "message": e.message})
+            else:
+                deleted_ids.append(sandbox_id)
+
+    data = {
+        "Deleted": len(deleted_ids),
+        "Failed": len(failed_ids),
+        "DryRun": False,
+        "SandboxIDs": sandbox_ids,
+        "DeletedIDs": deleted_ids,
+        "NotFoundIDs": not_found_ids,
+        "FailedIDs": failed_ids,
+        "Errors": errors,
+    }
+    if output == "json" or jq_expr:
+        emit_json(build_envelope("agentsphere sandbox delete", data), jq_expr)
+    else:
+        if deleted_ids:
+            click.echo(f"已删除 {len(deleted_ids)} 个沙箱：")
+            for sandbox_id in deleted_ids:
+                click.echo(f"  - {sandbox_id}")
+        if not_found_ids:
+            click.echo(f"以下 {len(not_found_ids)} 个沙箱不存在或已终止（已忽略）：")
+            for sandbox_id in not_found_ids:
+                click.echo(f"  - {sandbox_id}")
+        if errors:
+            click.echo(f"以下 {len(errors)} 个沙箱删除失败：", err=True)
+            for error in errors:
+                click.echo(f"  - {error['sandboxID']}: {error['message']}", err=True)
+
+    if failed_ids:
+        raise CliError(f"{len(failed_ids)} 个沙箱删除失败")
+
+
 @sandbox.command("create")
 @click.option("--template", "template_id", required=True, help="模板 ID，支持 “模板ID:快照ID” 格式")
 @click.option("--timeout", type=int, default=None, help="沙箱初始存活时长（秒），取值 1-1296000，默认 60")

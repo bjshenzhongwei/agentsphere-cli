@@ -42,6 +42,7 @@ irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/uninst
 - `agentsphere config show|set|unset` - 管理本地配置
 - `agentsphere region list` - 查询支持的区域及 API 地址
 - `agentsphere sandbox list` - 查询和过滤沙箱实例（ListSandboxes API）
+- `agentsphere sandbox delete` - 删除一个或多个沙箱实例（DeleteSandbox API）
 - `agentsphere sandbox create` - 基于模板创建沙箱实例（CreateSandbox API）
 - `agentsphere sandbox pause` - 暂停沙箱实例（PauseSandbox API）
 - `agentsphere sandbox login` - 登录沙箱实例，获得交互式终端（基于 E2B SDK PTY，对应 agr instance login；需安装 login 可选依赖）
@@ -85,6 +86,15 @@ uv run agentsphere sandbox list -o json --jq '.Data.Items[0].sandboxID'
 # 自动获取所有匹配的分页
 uv run agentsphere sandbox list --all -o json
 
+# 预览将要删除的沙箱（不发送删除请求）
+uv run agentsphere sandbox delete <沙箱ID> --dry-run
+
+# 删除沙箱；交互终端中会要求确认
+uv run agentsphere sandbox delete <沙箱ID>
+
+# 脚本中批量幂等删除
+uv run agentsphere sandbox delete <沙箱ID1> <沙箱ID2> --yes --ignore-not-found -o json
+
 # 创建沙箱实例
 uv run agentsphere sandbox create --template <模板ID> --timeout 300 --auto-pause
 
@@ -118,6 +128,15 @@ uv run agentsphere sandbox login <沙箱ID> --user root --cwd /app
 | `--all` | 自动遍历全部分页；不改变 API 的过滤规则 |
 
 JSON 输出沿用统一信封，`Data.Items` 为当前页的沙箱数组，`Data.Pagination.NextToken` 非空时表示还有下一页。传入 `--all` 时 `Items` 包含全部页，`NextToken` 为 `null`。
+
+### 沙箱删除说明
+
+`agentsphere sandbox delete SANDBOX_ID [SANDBOX_ID...]` 对应华为云 [删除沙箱 - DeleteSandbox](https://support.huaweicloud.com/api-agentsphere/DeleteSandbox.html)。删除不可恢复，脚本中可使用 `--ignore-not-found` 将“沙箱不存在或已终止”视为成功。
+
+- 交互终端默认显示目标列表并要求确认，`-y` / `--yes` 可跳过确认；标准输入不是终端时自动跳过确认。
+- `--dry-run` 只显示目标列表，不调用 API，也不要求凭证。
+- 重复的沙箱 ID 只删除一次；批量删除会继续处理其余 ID，并在 `Data` 中返回 `Deleted`、`Failed`、`DeletedIDs`、`NotFoundIDs`、`FailedIDs` 和 `Errors`。
+- 只要存在未忽略的删除失败，命令在输出结果后以退出码 `1` 结束。
 
 ### 登录沙箱（login）说明
 

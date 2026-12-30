@@ -305,6 +305,145 @@ def test_sandbox_list_requires_credentials(isolated_env):
     assert "API Key" in all_output(result)
 
 
+def test_sandbox_delete_text_output(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    captured = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append((request.method, request.url.path, request.content))
+        return httpx.Response(204)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "delete", "sbx-123"])
+    assert result.exit_code == 0, all_output(result)
+    assert "已删除 1 个沙箱" in result.output
+    assert "sbx-123" in result.output
+    assert captured == [("DELETE", "/sandboxes/sbx-123", b"")]
+
+
+def test_sandbox_delete_ignore_not_found_json(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    requested_paths = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_paths.append(request.url.path)
+        if request.url.path.endswith("missing"):
+            return httpx.Response(404, json={"message": "sandbox not found"})
+        return httpx.Response(204)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            "sandbox",
+            "delete",
+            "sbx-1",
+            "missing",
+            "sbx-1",
+            "--ignore-not-found",
+            "-o",
+            "json",
+        ],
+    )
+    assert result.exit_code == 0, all_output(result)
+    assert json.loads(result.output)["Data"] == {
+        "Deleted": 1,
+        "Failed": 0,
+        "DryRun": False,
+        "SandboxIDs": ["sbx-1", "missing"],
+        "DeletedIDs": ["sbx-1"],
+        "NotFoundIDs": ["missing"],
+        "FailedIDs": [],
+        "Errors": [],
+    }
+    assert requested_paths == ["/sandboxes/sbx-1", "/sandboxes/missing"]
+
+
+def test_sandbox_delete_failure_returns_error(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"message": "sandbox not found"})
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "delete", "missing", "-o", "json"])
+    assert result.exit_code == 1, all_output(result)
+    data = json.loads(result.stdout)["Data"]
+    assert data["Deleted"] == 0
+    assert data["Failed"] == 1
+    assert data["FailedIDs"] == ["missing"]
+    assert "sandbox not found" in data["Errors"][0]["message"]
+    assert "1 个沙箱删除失败" in result.output
+
+
+def test_sandbox_delete_dry_run_does_not_call_api(isolated_env, monkeypatch):
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(204)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        ["sandbox", "delete", "sbx-1", "sbx-2", "--dry-run", "-o", "json"],
+    )
+    assert result.exit_code == 0, all_output(result)
+    assert calls == []
+    data = json.loads(result.output)["Data"]
+    assert data["DryRun"] is True
+    assert data["SandboxIDs"] == ["sbx-1", "sbx-2"]
+
+
+def test_sandbox_delete_tty_confirmation_can_cancel(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    monkeypatch.setattr("agentsphere_cli.commands.sandbox_cmd._stdin_is_tty", lambda: True)
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(204)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "delete", "sbx-1"], input="n\n")
+    assert result.exit_code == 1, all_output(result)
+    assert calls == []
+    assert "永久删除" in result.output
+    assert "确认删除" in result.output
+
+
+def test_sandbox_delete_yes_skips_tty_confirmation(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    monkeypatch.setattr("agentsphere_cli.commands.sandbox_cmd._stdin_is_tty", lambda: True)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(204)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "delete", "sbx-1", "--yes"])
+    assert result.exit_code == 0, all_output(result)
+    assert "已删除 1 个沙箱" in result.output
+    assert "确认删除" not in result.output
+
+
+def test_sandbox_delete_requires_credentials(isolated_env):
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "delete", "sbx-1"])
+    assert result.exit_code == 2, all_output(result)
+    assert "API Key" in all_output(result)
+
+
 def test_sandbox_create_requires_credentials(isolated_env):
     runner = CliRunner()
     result = runner.invoke(cli, ["sandbox", "create", "--template", "tpl-1"])

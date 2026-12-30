@@ -248,6 +248,39 @@ def test_list_sandboxes_rejects_non_array_response():
             client.list_sandboxes()
 
 
+def test_delete_sandbox_success():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["url"] = str(request.url)
+        captured["body"] = request.content
+        return httpx.Response(204)
+
+    with _mock_client(handler) as client:
+        assert client.delete_sandbox("sbx-1") is None
+
+    assert captured == {
+        "method": "DELETE",
+        "url": "https://agentsandbox.cn-north-4.myhuaweicloud.com/sandboxes/sbx-1",
+        "body": b"",
+    }
+
+
+def test_delete_sandbox_not_found():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            404,
+            json={"code": 404, "message": "sandbox not found", "error_code": "AgentSphere.0203"},
+        )
+
+    with _mock_client(handler) as client:
+        with pytest.raises(ApiError) as e:
+            client.delete_sandbox("missing")
+    assert e.value.status_code == 404
+    assert "sandbox not found" in e.value.message
+
+
 def test_pause_sandbox_success():
     captured = {}
 

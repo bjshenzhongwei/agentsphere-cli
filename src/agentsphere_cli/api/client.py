@@ -82,3 +82,12 @@ class AgentSphereClient:
         if resp.status_code == 204:
             return
         raise _parse_error(resp)
+
+    def delete_sandbox(self, sandbox_id: str) -> None:
+        try:
+            resp = self._client.delete(f"/sandboxes/{sandbox_id}")
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code == 204:
+            return
+        raise _parse_error(resp)
