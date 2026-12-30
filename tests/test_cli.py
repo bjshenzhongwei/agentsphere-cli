@@ -149,6 +149,162 @@ def test_sandbox_pause_error(isolated_env, monkeypatch):
     assert "sandbox is not in running state" in all_output(result)
 
 
+def test_sandbox_list_text_output_with_filters(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    captured = {}
+    items = [
+        {
+            "sandboxID": "sbx-1",
+            "name": "demo-1",
+            "state": "running",
+            "templateID": "tpl-1",
+            "startedAt": "2026-01-01T00:00:00Z",
+            "endAt": "2026-01-01T01:00:00Z",
+        },
+        {"sandboxID": "sbx-2", "state": "paused", "templateID": "tpl-1"},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["path"] = request.url.path
+        captured["params"] = dict(request.url.params)
+        return httpx.Response(200, json=items, headers={"x-next-token": "next-token"})
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            "sandbox",
+            "list",
+            "--state",
+            "running",
+            "--template",
+            "tpl-1",
+            "--metadata",
+            "owner=me",
+            "--order",
+            "desc",
+            "--limit",
+            "2",
+        ],
+    )
+    assert result.exit_code == 0, all_output(result)
+    assert "sbx-1" in result.output
+    assert "demo-1" in result.output
+    assert "共 2 个沙箱实例" in result.output
+    assert "--next-token next-token" in result.output
+    assert captured == {
+        "method": "GET",
+        "path": "/v2/sandboxes",
+        "params": {
+            "state": "running",
+            "template": "tpl-1",
+            "metadata": '{"owner":"me"}',
+            "order": "desc",
+            "limit": "2",
+        },
+    }
+
+
+def test_sandbox_list_json_output_with_jq(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params.get("limit") == "20"
+        return httpx.Response(
+            200,
+            json=[{"sandboxID": "sbx-123", "state": "running"}],
+        )
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        ["sandbox", "list", "-o", "json", "--jq", ".Data.Items[0].sandboxID"],
+    )
+    assert result.exit_code == 0, all_output(result)
+    assert result.output.strip() == "sbx-123"
+
+
+def test_sandbox_list_sends_default_limit(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["limit"] = request.url.params.get("limit")
+        return httpx.Response(200, json=[])
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "list", "-o", "json"])
+    assert result.exit_code == 0, all_output(result)
+    assert captured["limit"] == "20"
+    assert json.loads(result.output)["Data"]["Pagination"] == {
+        "Limit": 20,
+        "NextToken": None,
+    }
+
+
+def test_sandbox_list_json_includes_pagination(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[{"sandboxID": "sbx-123", "state": "running"}],
+            headers={"x-next-token": "next-456"},
+        )
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "list", "-o", "json", "--limit", "20"])
+    assert result.exit_code == 0, all_output(result)
+    envelope = json.loads(result.output)
+    assert envelope["Meta"]["Command"] == "agentsphere sandbox list"
+    assert envelope["Data"] == {
+        "Items": [{"sandboxID": "sbx-123", "state": "running"}],
+        "Pagination": {"Limit": 20, "NextToken": "next-456"},
+    }
+
+
+def test_sandbox_list_all_pages(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    requested_tokens = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        token = request.url.params.get("nextToken")
+        requested_tokens.append(token)
+        if token is None:
+            return httpx.Response(
+                200,
+                json=[{"sandboxID": "sbx-1", "state": "running"}],
+                headers={"x-next-token": "page-2"},
+            )
+        return httpx.Response(200, json=[{"sandboxID": "sbx-2", "state": "paused"}])
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "list", "--all", "--limit", "1", "-o", "json"])
+    assert result.exit_code == 0, all_output(result)
+    data = json.loads(result.output)["Data"]
+    assert [item["sandboxID"] for item in data["Items"]] == ["sbx-1", "sbx-2"]
+    assert data["Pagination"] == {"Limit": 1, "NextToken": None}
+    assert requested_tokens == [None, "page-2"]
+
+
+def test_sandbox_list_requires_credentials(isolated_env):
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "list"])
+    assert result.exit_code == 2, all_output(result)
+    assert "API Key" in all_output(result)
+
+
 def test_sandbox_create_requires_credentials(isolated_env):
     runner = CliRunner()
     result = runner.invoke(cli, ["sandbox", "create", "--template", "tpl-1"])

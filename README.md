@@ -41,6 +41,7 @@ irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/uninst
 - `agentsphere init` - 初始化凭证，写入 `~/.agentsphere/config.toml`
 - `agentsphere config show|set|unset` - 管理本地配置
 - `agentsphere region list` - 查询支持的区域及 API 地址
+- `agentsphere sandbox list` - 查询和过滤沙箱实例（ListSandboxes API）
 - `agentsphere sandbox create` - 基于模板创建沙箱实例（CreateSandbox API）
 - `agentsphere sandbox pause` - 暂停沙箱实例（PauseSandbox API）
 - `agentsphere sandbox login` - 登录沙箱实例，获得交互式终端（基于 E2B SDK PTY，对应 agr instance login；需安装 login 可选依赖）
@@ -72,6 +73,18 @@ uv run agentsphere init --api-key <你的API Key> --region cn-north-4
 # 查看当前配置
 uv run agentsphere config show
 
+# 列出沙箱实例（文本摘要）
+uv run agentsphere sandbox list
+
+# 过滤并输出 JSON
+uv run agentsphere sandbox list --state running --template <模板ID> --limit 20 -o json
+
+# 只提取沙箱 ID
+uv run agentsphere sandbox list -o json --jq '.Data.Items[0].sandboxID'
+
+# 自动获取所有匹配的分页
+uv run agentsphere sandbox list --all -o json
+
 # 创建沙箱实例
 uv run agentsphere sandbox create --template <模板ID> --timeout 300 --auto-pause
 
@@ -86,6 +99,25 @@ uv run agentsphere sandbox pause <沙箱ID> --no-memory
 uv run agentsphere sandbox login <沙箱ID>
 uv run agentsphere sandbox login <沙箱ID> --user root --cwd /app
 ```
+
+### 沙箱列表说明
+
+`agentsphere sandbox list` 对应华为云 [查询沙箱列表 - ListSandboxes](https://support.huaweicloud.com/api-agentsphere/ListSandboxes.html)，支持以下过滤与分页参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `--state running\|paused` | 按状态过滤；不传时由 API 返回默认范围（排除 warm pool 中的暂停沙箱） |
+| `--template` / `--template-name` | 按模板 ID / 模板名称过滤 |
+| `--sandbox-id` / `--name` | 按沙箱 ID / 沙箱名称过滤 |
+| `--build-id` | 按模板快照 ID 过滤 |
+| `--metadata KEY=VALUE` | 按元数据过滤，可重复；值按 JSON 对象提交 |
+| `--started-after RFC3339` | 只返回指定时间之后创建的沙箱 |
+| `--order asc\|desc` | 按创建时间升序或降序排列 |
+| `--limit N` | 每页数量，取值 1-1000，默认 20；不会省略该参数 |
+| `--next-token TOKEN` | 从指定分页 token 继续查询 |
+| `--all` | 自动遍历全部分页；不改变 API 的过滤规则 |
+
+JSON 输出沿用统一信封，`Data.Items` 为当前页的沙箱数组，`Data.Pagination.NextToken` 非空时表示还有下一页。传入 `--all` 时 `Items` 包含全部页，`NextToken` 为 `null`。
 
 ### 登录沙箱（login）说明
 

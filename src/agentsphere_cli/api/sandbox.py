@@ -1,15 +1,21 @@
+import json
 import re
+from datetime import datetime
 
 from ..errors import ConfigError
 
 KEY_VALUE_RE = re.compile(r"^([^=\s]+)=(.*)$", re.DOTALL)
 SANDBOX_NAME_RE = re.compile(r"^[a-z](?:[a-z0-9-]*[a-z0-9])?$")
+RFC3339_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$"
+)
 MAX_TIMEOUT = 1296000
 MAX_METADATA_ITEMS = 100
 MAX_ENV_ITEMS = 50
+DEFAULT_LIST_LIMIT = 20
 
 
-def parse_key_values(items, option_name: str, max_items: int) -> dict:
+def parse_key_values(items, option_name: str, max_items: int | None = None) -> dict:
     result = {}
     for item in items:
         m = KEY_VALUE_RE.match(item)
@@ -19,7 +25,7 @@ def parse_key_values(items, option_name: str, max_items: int) -> dict:
         if key in result:
             raise ConfigError(f"{option_name} 存在重复的键 “{key}”")
         result[key] = value
-    if len(result) > max_items:
+    if max_items is not None and len(result) > max_items:
         raise ConfigError(f"{option_name} 最多 {max_items} 条，当前 {len(result)} 条")
     return result
 
@@ -61,3 +67,56 @@ def build_create_payload(
     if metadata:
         payload["metadata"] = metadata
     return payload
+
+
+def build_list_params(
+    *,
+    state: str | None = None,
+    template_id: str | None = None,
+    metadata: dict[str, str] | None = None,
+    started_after: str | None = None,
+    order: str | None = None,
+    limit: int = DEFAULT_LIST_LIMIT,
+    next_token: str | None = None,
+    build_id: str | None = None,
+    sandbox_id: str | None = None,
+    name: str | None = None,
+    template_name: str | None = None,
+) -> dict:
+    if state is not None and state not in {"running", "paused"}:
+        raise ConfigError(f"state 只能是 running 或 paused，当前为 “{state}”")
+    if order is not None and order not in {"asc", "desc"}:
+        raise ConfigError(f"order 只能是 asc 或 desc，当前为 “{order}”")
+    if not 1 <= limit <= 1000:
+        raise ConfigError(f"limit 需在 1-1000 之间，当前 {limit}")
+    if started_after is not None:
+        if not RFC3339_RE.match(started_after):
+            raise ConfigError(
+                f"startedAfter 时间 “{started_after}” 非法：应为 RFC3339，例如 2026-01-01T00:00:00Z"
+            )
+        normalized = (
+            started_after[:-1] + "+00:00"
+            if started_after[-1] in "Zz"
+            else started_after
+        )
+        try:
+            datetime.fromisoformat(normalized)
+        except ValueError as e:
+            raise ConfigError(f"startedAfter 时间 “{started_after}” 不是有效日期时间") from e
+
+    filters = {
+        "state": state,
+        "template": template_id,
+        "startedAfter": started_after,
+        "order": order,
+        "limit": limit,
+        "nextToken": next_token,
+        "buildID": build_id,
+        "sandboxID": sandbox_id,
+        "name": name,
+        "templateName": template_name,
+    }
+    params = {key: value for key, value in filters.items() if value is not None}
+    if metadata:
+        params["metadata"] = json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))
+    return params

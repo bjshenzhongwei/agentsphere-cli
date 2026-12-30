@@ -1,12 +1,18 @@
+import shlex
 import sys
 import threading
 
 import click
 
 from ..api.client import AgentSphereClient
-from ..api.sandbox import build_create_payload, parse_key_values
+from ..api.sandbox import (
+    DEFAULT_LIST_LIMIT,
+    build_create_payload,
+    build_list_params,
+    parse_key_values,
+)
 from ..config import require_credentials, resolve_settings
-from ..errors import CliError
+from ..errors import ApiError, CliError
 from ..output import build_envelope, emit_json
 
 @click.group()
@@ -22,6 +28,134 @@ def _build_client(ctx, api_key, api_url, region) -> AgentSphereClient:
     )
     require_credentials(settings)
     return AgentSphereClient(settings.api_url, settings.api_key)
+
+
+def _fetch_sandboxes(
+    client: AgentSphereClient, params: dict, fetch_all: bool
+) -> tuple[list[dict], str | None]:
+    if not fetch_all:
+        return client.list_sandboxes(params)
+
+    items = []
+    request_params = dict(params)
+    seen_tokens = set()
+    while True:
+        page_items, next_token = client.list_sandboxes(request_params)
+        items.extend(page_items)
+        if not next_token:
+            return items, None
+        if next_token in seen_tokens:
+            raise ApiError("分页响应返回了重复的 nextToken，已停止获取以避免死循环")
+        seen_tokens.add(next_token)
+        request_params["nextToken"] = next_token
+
+
+def _print_sandbox_list(items: list[dict], next_token: str | None) -> None:
+    if not items:
+        click.echo("未找到符合条件的沙箱实例。")
+    else:
+        headers = ("沙箱 ID", "名称", "状态", "模板 ID", "启动时间", "过期时间")
+        rows = [
+            tuple(
+                "-" if item.get(key) in (None, "") else str(item.get(key))
+                for key in ("sandboxID", "name", "state", "templateID", "startedAt", "endAt")
+            )
+            for item in items
+        ]
+        widths = [
+            max(len(headers[index]), *(len(row[index]) for row in rows)) + 2
+            for index in range(len(headers))
+        ]
+        header_line = "".join(
+            f"{header:<{widths[index]}}" for index, header in enumerate(headers)
+        ).rstrip()
+        click.echo(header_line)
+        for row in rows:
+            row_line = "".join(
+                f"{value:<{widths[index]}}" for index, value in enumerate(row)
+            ).rstrip()
+            click.echo(row_line)
+        click.echo(f"共 {len(items)} 个沙箱实例。")
+
+    if next_token:
+        click.echo(
+            "提示: 还有更多结果，可在原命令后追加 "
+            f"--next-token {shlex.quote(next_token)} 查看下一页。"
+        )
+
+
+@sandbox.command("list")
+@click.option("--state", type=click.Choice(["running", "paused"]), help="按沙箱状态过滤")
+@click.option("--template", "template_id", help="按模板 ID 过滤")
+@click.option("--template-name", help="按模板名称过滤")
+@click.option("--sandbox-id", help="按沙箱 ID 过滤")
+@click.option("--name", help="按沙箱名称过滤")
+@click.option("--build-id", help="按模板快照 ID 过滤")
+@click.option("--metadata", "metadatas", multiple=True, help="按元数据过滤，格式 KEY=VALUE，可重复")
+@click.option("--started-after", metavar="RFC3339", help="只返回指定时间之后创建的沙箱")
+@click.option("--order", type=click.Choice(["asc", "desc"]), help="创建时间排序方向")
+@click.option(
+    "--limit",
+    type=click.IntRange(1, 1000),
+    default=DEFAULT_LIST_LIMIT,
+    show_default=True,
+    help="每页数量，取值 1-1000",
+)
+@click.option("--next-token", help="继续获取下一页的分页 token")
+@click.option("--all", "fetch_all", is_flag=True, help="自动获取全部匹配页")
+@click.option("--api-key", default=None, help="AgentSphere API Key（优先级高于环境变量和配置文件）")
+@click.option("--api-url", default=None, help="AgentSphere API 访问地址（优先级高于环境变量和配置文件）")
+@click.option("--region", default=None, help="区域，如 cn-north-4（用于推导 API 地址）")
+@click.option("-o", "--output", type=click.Choice(["text", "json"]), default="text", help="输出格式")
+@click.option("--jq", "jq_expr", default=None, help="对 JSON 输出应用点路径过滤，如 .Data.Items[0].sandboxID")
+@click.pass_context
+def sandbox_list(
+    ctx,
+    state,
+    template_id,
+    template_name,
+    sandbox_id,
+    name,
+    build_id,
+    metadatas,
+    started_after,
+    order,
+    limit,
+    next_token,
+    fetch_all,
+    api_key,
+    api_url,
+    region,
+    output,
+    jq_expr,
+):
+    """列出当前用户的沙箱实例（对应 AgentSphere ListSandboxes API）。"""
+    metadata = parse_key_values(metadatas, "--metadata")
+    params = build_list_params(
+        state=state,
+        template_id=template_id,
+        metadata=metadata,
+        started_after=started_after,
+        order=order,
+        limit=limit,
+        next_token=next_token,
+        build_id=build_id,
+        sandbox_id=sandbox_id,
+        name=name,
+        template_name=template_name,
+    )
+    with _build_client(ctx, api_key, api_url, region) as client:
+        items, following_token = _fetch_sandboxes(client, params, fetch_all)
+
+    data = {
+        "Items": items,
+        "Pagination": {"Limit": limit, "NextToken": following_token},
+    }
+    envelope = build_envelope("agentsphere sandbox list", data)
+    if output == "json" or jq_expr:
+        emit_json(envelope, jq_expr)
+    else:
+        _print_sandbox_list(items, following_token)
 
 
 @sandbox.command("create")

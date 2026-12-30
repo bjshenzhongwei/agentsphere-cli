@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from agentsphere_cli.api.client import AgentSphereClient
-from agentsphere_cli.api.sandbox import build_create_payload, parse_key_values
+from agentsphere_cli.api.sandbox import build_create_payload, build_list_params, parse_key_values
 from agentsphere_cli.errors import ApiError, ConfigError
 
 CREATE_RESPONSE = {
@@ -69,6 +69,56 @@ def test_build_create_payload_accepts_valid_names(name):
 def test_build_create_payload_rejects_invalid_names(name):
     with pytest.raises(ConfigError):
         build_create_payload("tpl-1", name=name)
+
+
+def test_build_list_params_includes_all_filters():
+    params = build_list_params(
+        state="running",
+        template_id="tpl-1",
+        metadata={"owner": "me", "env": "测试"},
+        started_after="2026-01-01T00:00:00Z",
+        order="desc",
+        limit=20,
+        next_token="next-1",
+        build_id="build-2",
+        sandbox_id="sbx-3",
+        name="demo-1",
+        template_name="python",
+    )
+    assert params == {
+        "state": "running",
+        "template": "tpl-1",
+        "metadata": '{"owner":"me","env":"测试"}',
+        "startedAfter": "2026-01-01T00:00:00Z",
+        "order": "desc",
+        "limit": 20,
+        "nextToken": "next-1",
+        "buildID": "build-2",
+        "sandboxID": "sbx-3",
+        "name": "demo-1",
+        "templateName": "python",
+    }
+
+
+def test_build_list_params_includes_default_limit():
+    assert build_list_params(metadata={}) == {"limit": 20}
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"state": "stopped"},
+        {"order": "random"},
+        {"limit": 0},
+        {"limit": 1001},
+        {"started_after": "2026-01-01"},
+        {"started_after": "2026-01-01T00:00:00"},
+        {"started_after": "2026-02-30T00:00:00Z"},
+    ],
+)
+def test_build_list_params_rejects_invalid_filters(arguments):
+    with pytest.raises(ConfigError):
+        build_list_params(**arguments)
 
 
 def test_parse_key_values():
@@ -140,6 +190,62 @@ def test_create_sandbox_error_without_json_body():
         with pytest.raises(ApiError) as e:
             client.create_sandbox({"templateID": "tpl"})
     assert "500" in e.value.message
+
+
+def test_list_sandboxes_success():
+    captured = {}
+    item = {"sandboxID": "sbx-1", "state": "running", "name": "demo"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["path"] = request.url.path
+        captured["params"] = dict(request.url.params)
+        return httpx.Response(200, json=[item], headers={"x-next-token": "next-2"})
+
+    with _mock_client(handler) as client:
+        items, next_token = client.list_sandboxes(
+            {"state": "running", "metadata": '{"owner":"me"}', "limit": 20}
+        )
+
+    assert items == [item]
+    assert next_token == "next-2"
+    assert captured == {
+        "method": "GET",
+        "path": "/v2/sandboxes",
+        "params": {"state": "running", "metadata": '{"owner":"me"}', "limit": "20"},
+    }
+
+
+def test_list_sandboxes_without_next_token():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[])
+
+    with _mock_client(handler) as client:
+        assert client.list_sandboxes() == ([], None)
+
+
+def test_list_sandboxes_api_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={"message": "access denied", "error_code": "AgentSphere.0203"},
+        )
+
+    with _mock_client(handler) as client:
+        with pytest.raises(ApiError) as e:
+            client.list_sandboxes()
+    assert "403" in e.value.message
+    assert "access denied" in e.value.message
+    assert "AgentSphere.0203" in e.value.message
+
+
+def test_list_sandboxes_rejects_non_array_response():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"items": []})
+
+    with _mock_client(handler) as client:
+        with pytest.raises(ApiError, match="应为沙箱数组"):
+            client.list_sandboxes()
 
 
 def test_pause_sandbox_success():

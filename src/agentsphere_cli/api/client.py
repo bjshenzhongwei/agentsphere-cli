@@ -54,6 +54,22 @@ class AgentSphereClient:
             return resp.json()
         raise _parse_error(resp)
 
+    def list_sandboxes(self, params: dict | None = None) -> tuple[list[dict], str | None]:
+        try:
+            resp = self._client.get("/v2/sandboxes", params=params)
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code != 200:
+            raise _parse_error(resp)
+        try:
+            items = resp.json()
+        except ValueError as e:
+            raise ApiError("查询沙箱列表成功，但响应不是有效的 JSON") from e
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise ApiError("查询沙箱列表成功，但响应格式异常：应为沙箱数组")
+        next_token = resp.headers.get("x-next-token") or None
+        return items, next_token
+
     def pause_sandbox(self, sandbox_id: str, memory: bool | None = None) -> None:
         payload = {"memory": memory} if memory is not None else None
         timeout = httpx.Timeout(300.0, connect=10.0)
