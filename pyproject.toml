@@ -1,6 +1,6 @@
 [project]
 name = "agentsphere-cli"
-version = "0.1.4"
+version = "0.2.0"
 description = "AgentSphere CLI - 管理华为云 AgentSphere 沙箱实例的命令行工具"
 readme = "README.md"
 license = { text = "MIT" }
