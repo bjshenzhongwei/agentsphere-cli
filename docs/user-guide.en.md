@@ -196,7 +196,7 @@ ags sandbox list -o json
 {
   "Meta": {
     "Command": "ags sandbox list",
-    "Version": "0.2.0",
+    "Version": "0.2.1",
     "Channel": "stable"
   },
   "Warnings": [],
