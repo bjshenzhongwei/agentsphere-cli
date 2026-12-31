@@ -356,7 +356,7 @@ def test_sandbox_list_text_output_with_filters(isolated_env, monkeypatch):
         "params": {
             "state": "running",
             "template": "tpl-1",
-            "metadata": '{"owner":"me"}',
+                "metadata": "owner=me",
             "order": "desc",
             "limit": "2",
         },

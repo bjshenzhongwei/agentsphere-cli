@@ -696,6 +696,8 @@ ags sandbox list \
   --metadata owner=team-a
 ```
 
+多个 `--metadata` 条件之间是同时满足的关系；键和值会按查询参数进行 URL 编码。
+
 按创建时间过滤和排序：
 
 ```bash

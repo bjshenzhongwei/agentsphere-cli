@@ -105,7 +105,7 @@ def test_build_list_params_includes_all_filters():
     assert params == {
         "state": "running",
         "template": "tpl-1",
-        "metadata": '{"owner":"me","env":"测试"}',
+        "metadata": "owner=me&env=%25E6%25B5%258B%25E8%25AF%2595",
         "startedAfter": "2026-01-01T00:00:00Z",
         "order": "desc",
         "limit": 20,

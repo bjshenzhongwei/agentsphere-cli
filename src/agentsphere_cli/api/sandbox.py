@@ -1,5 +1,5 @@
-import json
 import re
+import urllib.parse
 from datetime import datetime
 
 from ..errors import ConfigError
@@ -127,5 +127,9 @@ def build_list_params(
     }
     params = {key: value for key, value in filters.items() if value is not None}
     if metadata:
-        params["metadata"] = json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))
+        quoted = {
+            urllib.parse.quote(key): urllib.parse.quote(value)
+            for key, value in metadata.items()
+        }
+        params["metadata"] = urllib.parse.urlencode(quoted)
     return params
