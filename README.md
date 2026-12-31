@@ -2,6 +2,8 @@
 
 AgentSphere CLI - 管理华为云 AgentSphere 沙箱实例的命令行工具
 
+面向最终用户的完整命令说明、参数解释和工作流示例见 **[用户手册](docs/user-guide.md)**。
+
 ## 推荐安装方式：GitHub 一键安装脚本
 
 推荐使用本仓库提供的一键安装脚本，无需手动克隆仓库或安装 Python 依赖。脚本直接从 GitHub 下载并完成 CLI、依赖和交互式凭证配置。
