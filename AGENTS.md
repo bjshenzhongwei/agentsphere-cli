@@ -1,5 +1,7 @@
 # Repository Guidelines
 
+[简体中文](AGENTS.zh.md)
+
 ## Project Structure & Module Organization
 
 `src/agentsphere_cli/` contains the Python package. Click commands live in `commands/`, while `api/` holds the HTTP client and sandbox request helpers. Configuration, output formatting, region metadata, errors, and terminal handling are separate modules at the package root. Tests are in `tests/`, with one `test_<area>.py` file per feature. Root-level `install.sh`, `uninstall.sh`, and their PowerShell counterparts manage installation; `.github/workflows/` contains CI and release automation.

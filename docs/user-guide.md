@@ -1,6 +1,8 @@
 # AgentSphere CLI（`ags`）用户手册
 
-本手册面向使用华为云 AgentSphere 沙箱的最终用户，覆盖 `ags 0.2.0` 的全部公开命令。读完“快速开始”即可完成一次从模板构建、创建沙箱到清理资源的完整操作；需要某个命令的具体参数时，可直接查阅“命令参考”。
+[简体中文](user-guide.md) | [English](user-guide.en.md)
+
+本手册面向使用华为云 AgentSphere 沙箱的最终用户，覆盖当前 `ags` 的全部公开命令。读完“快速开始”即可完成一次从模板构建、创建沙箱到清理资源的完整操作；需要某个命令的具体参数时，可直接查阅“命令参考”。
 
 ## 1. 约定
 
@@ -49,10 +51,10 @@ SKIP_LOGIN=1 curl -fsSL https://raw.githubusercontent.com/bjshenzhongwei/agentsp
 
 ```bash
 # 仅控制面命令
-pip install agentsphere-cli==0.2.0
+pip install agentsphere-cli
 
 # 使用 login、exec、file 和 code 功能
-pip install "agentsphere-cli[login,code]==0.2.0"
+pip install "agentsphere-cli[login,code]"
 ```
 
 从源码开发安装：
@@ -182,7 +184,7 @@ ags template delete "$TEMPLATE_ID" --yes
 ags sandbox list
 ```
 
-JSON 输出使用统一信封：
+支持输出选项的命令通常使用 `-o` / `--output` 指定 `text` 或 `json`；`sandbox exec` 和 `sandbox code run` 还支持 `ndjson`。JSON 输出使用统一信封：
 
 ```bash
 ags sandbox list -o json
@@ -485,10 +487,15 @@ ags template show "<模板ID>" -o json --jq '.Data.description'
 
 ### 6.3 创建模板：`ags template create`
 
-只创建模板元数据：
+只创建模板元数据，不启动构建：
 
 ```bash
-ags template create --name demo --description "Demo template"
+ags template create \
+  --name demo \
+  --description "Demo template" \
+  --tag smoke-test \
+  --label env=dev \
+  --no-build
 ```
 
 指定 CPU、内存和网关：
@@ -692,11 +699,14 @@ ags sandbox list --state running
 ```bash
 ags sandbox list \
   --template "<模板ID>" \
+  --template-name demo \
+  --build-id "<构建ID>" \
+  --sandbox-id "<沙箱ID>" \
   --name demo-sandbox \
   --metadata owner=team-a
 ```
 
-多个 `--metadata` 条件之间是同时满足的关系；键和值会按查询参数进行 URL 编码。
+每个 `--metadata KEY=VALUE` 都会作为一个查询条件；键和值会按 URL 编码。同一个键不能重复传入。
 
 按创建时间过滤和排序：
 
@@ -852,13 +862,13 @@ ags sandbox file download "<沙箱ID>" /tmp/result.bin ./result.bin
 运行 Python 代码：
 
 ```bash
-ags sandbox code run "<沙箱ID>" -l python -c 'print(1 + 2)'
+ags sandbox code run "<沙箱ID>" --language python --code 'print(1 + 2)'
 ```
 
 从文件运行代码：
 
 ```bash
-ags sandbox code run "<沙箱ID>" -l python -f ./analysis.py
+ags sandbox code run "<沙箱ID>" --language python --file ./analysis.py
 ```
 
 指定语言、环境变量和超时：

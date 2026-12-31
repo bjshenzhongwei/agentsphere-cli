@@ -1,5 +1,7 @@
 # agentsphere-cli（`ags`）
 
+[简体中文](README.md) | [English](README.en.md)
+
 AgentSphere CLI - 管理华为云 AgentSphere 沙箱实例的命令行工具
 
 面向最终用户的完整命令说明、参数解释和工作流示例见 **[用户手册](docs/user-guide.md)**。
@@ -74,11 +76,8 @@ git clone https://github.com/bjshenzhongwei/agentsphere-cli.git
 cd agentsphere-cli
 uv sync
 
-# login 功能需安装可选依赖
-uv sync --extra login
-
-# 代码解释器功能额外安装 code 可选依赖
-uv sync --extra code
+# 安装 E2B 数据面（login/exec/file）和代码解释器（code run）依赖
+uv sync --extra login --extra code
 
 # 连接 AgentSphere 沙箱还需安装华为官方 E2B SDK patch（见“登录沙箱说明”）
 
@@ -164,7 +163,7 @@ uv run ags sandbox login <沙箱ID> --user root --cwd /app
 | `--template` / `--template-name` | 按模板 ID / 模板名称过滤 |
 | `--sandbox-id` / `--name` | 按沙箱 ID / 沙箱名称过滤 |
 | `--build-id` | 按模板快照 ID 过滤 |
-| `--metadata KEY=VALUE` | 按元数据过滤，可重复；值按 JSON 对象提交 |
+| `--metadata KEY=VALUE` | 按元数据过滤，可重复；键值按 URL 编码的查询参数提交 |
 | `--started-after RFC3339` | 只返回指定时间之后创建的沙箱 |
 | `--order asc\|desc` | 按创建时间升序或降序排列 |
 | `--limit N` | 每页数量，取值 1-1000，默认 20；不会省略该参数 |
@@ -190,7 +189,7 @@ JSON 输出沿用统一信封，`Data.Items` 为当前页的沙箱数组，`Data
 
 ### 模板与沙箱高级操作说明
 
-`ags template` 覆盖模板创建、查询、删除以及构建的启动、状态和删除。`template create --from-image ...` 会在创建模板后自动提交构建；`--wait` 会轮询到 `ready`，遇到 `error` 时输出服务端返回的原因。复杂的构建参数可通过 `--request template.json`、`--request @build.json` 或 `--request -` 传入。删除模板构建会级联删除由该构建启动的沙箱。
+`ags template` 覆盖模板创建、查询、删除以及构建的启动、状态和删除。`template create --from-image ...` 会在创建模板后自动提交构建；`--wait` 会轮询到 `ready`，遇到 `error` 时输出服务端返回的原因。复杂的构建参数可通过 `--request @build.json`、内联 JSON 或 `--request -`（标准输入）传入。删除模板构建会级联删除由该构建启动的沙箱。
 
 `sandbox timeout set` 可延长或缩短运行中沙箱的存活时间；`sandbox refresh` 只能延长，适合作为心跳续期。`sandbox get` 返回服务端的详细状态、资源规格、生命周期和存储配置。
 
@@ -284,9 +283,10 @@ uvx --from agentsphere-cli ags region list
 1. 本地构建：`uv build`（生成 `dist/*.whl` 和 `dist/*.tar.gz`）
 2. 推送 tag 自动触发 `.github/workflows/release.yml`（测试 → 构建 → 发布 PyPI → 创建 GitHub Release 并附产物）：
    ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag -a vX.Y.Z -m "Release vX.Y.Z"
+   git push origin vX.Y.Z
    ```
+   将 `X.Y.Z` 替换为实际发布的语义化版本号。
    PyPI 发布采用 Trusted Publishing（无需 token）。首次发布前需在 PyPI 一次性配置：
    - 登录 [pypi.org](https://pypi.org) → 账户设置 → **Publishing** → **Add a new pending publisher**
    - 填写 PyPI project name（`agentsphere-cli`）、Owner（GitHub 用户名）、Repository（`agentsphere-cli`）、Workflow name（`release.yml`）、Environment（`pypi`）
