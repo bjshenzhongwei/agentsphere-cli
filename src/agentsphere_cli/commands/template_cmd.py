@@ -1,12 +1,17 @@
-import json
 import sys
 import time
-from pathlib import Path
 
 import click
 
 from ..api.client import AgentSphereClient
 from ..api.sandbox import parse_key_values
+from ..api.template import (
+    apply_network_configuration,
+    apply_storage_configuration,
+    build_obs_mount,
+    build_sfs_turbo_mount,
+    load_json_object,
+)
 from ..config import require_credentials, resolve_settings
 from ..errors import CliError, ConfigError
 from ..output import build_envelope, emit_json
@@ -27,32 +32,22 @@ def _build_client(ctx, api_key, api_url, region) -> AgentSphereClient:
     return AgentSphereClient(settings.api_url, settings.api_key)
 
 
-def _load_json_object(value: str, option_name: str) -> dict:
-    source = value
-    try:
-        if value == "-":
-            source = sys.stdin.read()
-        elif value.startswith("@"):
-            source = Path(value[1:]).read_text(encoding="utf-8")
-    except OSError as e:
-        raise ConfigError(f"无法读取 {option_name} 文件 “{value[1:]}”: {e}") from e
-    try:
-        result = json.loads(source)
-    except json.JSONDecodeError as e:
-        raise ConfigError(f"{option_name} 不是有效 JSON: {e}") from e
-    if not isinstance(result, dict):
-        raise ConfigError(f"{option_name} 必须是 JSON 对象")
-    return result
-
-
 def _build_payload(
     request: str | None,
     from_image: str | None,
     start_cmd: str | None,
     ready_cmd: str | None,
     build_type: str | None,
+    obs_mount: dict | None,
+    sfs_turbo_mount: dict | None,
+    session_storage_mount_dir: str | None,
+    network_mode: str | None,
+    target_project_id: str | None,
+    target_vpc_id: str | None,
+    target_subnet_id: str | None,
+    target_security_group_ids,
 ) -> dict:
-    payload = _load_json_object(request, "--request") if request else {}
+    payload = load_json_object(request, "--request") if request else {}
     values = {
         "fromImage": from_image,
         "startCmd": start_cmd,
@@ -62,6 +57,20 @@ def _build_payload(
     payload.update({key: value for key, value in values.items() if value is not None})
     if not payload.get("fromImage"):
         raise ConfigError("启动模板构建需要 --from-image，或在 --request 中提供 fromImage")
+    apply_storage_configuration(
+        payload,
+        obs_mount,
+        sfs_turbo_mount,
+        session_storage_mount_dir,
+    )
+    apply_network_configuration(
+        payload,
+        network_mode,
+        target_project_id,
+        target_vpc_id,
+        target_subnet_id,
+        target_security_group_ids,
+    )
     return payload
 
 
@@ -213,6 +222,38 @@ def template_show(ctx, template_id, api_key, api_url, region, output, jq_expr):
 @click.option("--ready-cmd", help="沙箱就绪检查命令")
 @click.option("--build-type", type=click.Choice(["cold-start", "snap-start"]))
 @click.option("--request", help="完整 StartTemplateBuild JSON；支持 @文件、- 或 JSON 字符串")
+@click.option("--obs-bucket", help="OBS 桶名称")
+@click.option("--obs-bucket-path", help="OBS 桶内路径，默认 /")
+@click.option("--obs-mount-dir", help="OBS 挂载到沙箱内的 Linux 绝对路径")
+@click.option("--obs-read-only", is_flag=True, help="以只读方式挂载 OBS")
+@click.option("--sfs-turbo-id", help="SFS Turbo 文件系统 ID")
+@click.option("--sfs-share-root", help="SFS Turbo 共享根路径")
+@click.option("--sfs-share-path", help="SFS Turbo 共享路径")
+@click.option("--sfs-mount-dir", help="SFS Turbo 挂载到沙箱内的 Linux 绝对路径")
+@click.option("--sfs-read-only", is_flag=True, help="以只读方式挂载 SFS Turbo")
+@click.option(
+    "--sfs-with-session-credential",
+    is_flag=True,
+    help="为 SFS Turbo 挂载携带会话临时凭证",
+)
+@click.option(
+    "--session-storage-mount-dir",
+    help="会话存储的容器内挂载目录（Linux 绝对路径）",
+)
+@click.option(
+    "--network-mode",
+    type=click.Choice(["public", "private"]),
+    help="沙箱网络模式；SFS Turbo 挂载必须使用 private",
+)
+@click.option("--target-project-id", help="私网目标项目 ID")
+@click.option("--target-vpc-id", help="私网目标 VPC ID")
+@click.option("--target-subnet-id", help="私网目标子网 ID")
+@click.option(
+    "--target-security-group-id",
+    "target_security_group_ids",
+    multiple=True,
+    help="私网目标安全组 ID，可重复",
+)
 @click.option("--wait", is_flag=True, help="等待构建完成")
 @click.option("--poll-interval", type=float, default=2.0, show_default=True)
 @click.option("--wait-timeout", type=float, default=3600.0, show_default=True)
@@ -237,6 +278,22 @@ def template_create(
     ready_cmd,
     build_type,
     request,
+    obs_bucket,
+    obs_bucket_path,
+    obs_mount_dir,
+    obs_read_only,
+    sfs_turbo_id,
+    sfs_share_root,
+    sfs_share_path,
+    sfs_mount_dir,
+    sfs_read_only,
+    sfs_with_session_credential,
+    session_storage_mount_dir,
+    network_mode,
+    target_project_id,
+    target_vpc_id,
+    target_subnet_id,
+    target_security_group_ids,
     wait,
     poll_interval,
     wait_timeout,
@@ -261,14 +318,55 @@ def template_create(
     if label_values:
         create_payload["labels"] = label_values
 
+    obs_mount = build_obs_mount(
+        obs_bucket, obs_bucket_path, obs_mount_dir, obs_read_only
+    )
+    sfs_turbo_mount = build_sfs_turbo_mount(
+        sfs_turbo_id,
+        sfs_share_root,
+        sfs_share_path,
+        sfs_mount_dir,
+        sfs_read_only,
+        sfs_with_session_credential,
+    )
+
     should_build = build or any(
         value is not None
-        for value in (from_image, start_cmd, ready_cmd, build_type, request)
+        for value in (
+            from_image,
+            start_cmd,
+            ready_cmd,
+            build_type,
+            request,
+            session_storage_mount_dir,
+            network_mode,
+            target_project_id,
+            target_vpc_id,
+            target_subnet_id,
+        )
+    ) or any(
+        (
+            obs_mount,
+            sfs_turbo_mount,
+            target_security_group_ids,
+        )
     )
     build_payload = None
     if should_build:
         build_payload = _build_payload(
-            request, from_image, start_cmd, ready_cmd, build_type
+            request,
+            from_image,
+            start_cmd,
+            ready_cmd,
+            build_type,
+            obs_mount,
+            sfs_turbo_mount,
+            session_storage_mount_dir,
+            network_mode,
+            target_project_id,
+            target_vpc_id,
+            target_subnet_id,
+            target_security_group_ids,
         )
     elif wait:
         raise ConfigError("--wait 需要与 --build 或构建参数一起使用")
@@ -311,6 +409,38 @@ def template_create(
 @click.option("--ready-cmd", help="沙箱就绪检查命令")
 @click.option("--build-type", type=click.Choice(["cold-start", "snap-start"]))
 @click.option("--request", help="完整 StartTemplateBuild JSON；支持 @文件、- 或 JSON 字符串")
+@click.option("--obs-bucket", help="OBS 桶名称")
+@click.option("--obs-bucket-path", help="OBS 桶内路径，默认 /")
+@click.option("--obs-mount-dir", help="OBS 挂载到沙箱内的 Linux 绝对路径")
+@click.option("--obs-read-only", is_flag=True, help="以只读方式挂载 OBS")
+@click.option("--sfs-turbo-id", help="SFS Turbo 文件系统 ID")
+@click.option("--sfs-share-root", help="SFS Turbo 共享根路径")
+@click.option("--sfs-share-path", help="SFS Turbo 共享路径")
+@click.option("--sfs-mount-dir", help="SFS Turbo 挂载到沙箱内的 Linux 绝对路径")
+@click.option("--sfs-read-only", is_flag=True, help="以只读方式挂载 SFS Turbo")
+@click.option(
+    "--sfs-with-session-credential",
+    is_flag=True,
+    help="为 SFS Turbo 挂载携带会话临时凭证",
+)
+@click.option(
+    "--session-storage-mount-dir",
+    help="会话存储的容器内挂载目录（Linux 绝对路径）",
+)
+@click.option(
+    "--network-mode",
+    type=click.Choice(["public", "private"]),
+    help="沙箱网络模式；SFS Turbo 挂载必须使用 private",
+)
+@click.option("--target-project-id", help="私网目标项目 ID")
+@click.option("--target-vpc-id", help="私网目标 VPC ID")
+@click.option("--target-subnet-id", help="私网目标子网 ID")
+@click.option(
+    "--target-security-group-id",
+    "target_security_group_ids",
+    multiple=True,
+    help="私网目标安全组 ID，可重复",
+)
 @click.option("--wait", is_flag=True, help="等待构建完成")
 @click.option("--poll-interval", type=float, default=2.0, show_default=True)
 @click.option("--wait-timeout", type=float, default=3600.0, show_default=True)
@@ -329,6 +459,22 @@ def template_build(
     ready_cmd,
     build_type,
     request,
+    obs_bucket,
+    obs_bucket_path,
+    obs_mount_dir,
+    obs_read_only,
+    sfs_turbo_id,
+    sfs_share_root,
+    sfs_share_path,
+    sfs_mount_dir,
+    sfs_read_only,
+    sfs_with_session_credential,
+    session_storage_mount_dir,
+    network_mode,
+    target_project_id,
+    target_vpc_id,
+    target_subnet_id,
+    target_security_group_ids,
     wait,
     poll_interval,
     wait_timeout,
@@ -339,7 +485,32 @@ def template_build(
     jq_expr,
 ):
     """启动模板构建（StartTemplateBuild API）。"""
-    payload = _build_payload(request, from_image, start_cmd, ready_cmd, build_type)
+    obs_mount = build_obs_mount(
+        obs_bucket, obs_bucket_path, obs_mount_dir, obs_read_only
+    )
+    sfs_turbo_mount = build_sfs_turbo_mount(
+        sfs_turbo_id,
+        sfs_share_root,
+        sfs_share_path,
+        sfs_mount_dir,
+        sfs_read_only,
+        sfs_with_session_credential,
+    )
+    payload = _build_payload(
+        request,
+        from_image,
+        start_cmd,
+        ready_cmd,
+        build_type,
+        obs_mount,
+        sfs_turbo_mount,
+        session_storage_mount_dir,
+        network_mode,
+        target_project_id,
+        target_vpc_id,
+        target_subnet_id,
+        target_security_group_ids,
+    )
     with _build_client(ctx, api_key, api_url, region) as client:
         client.start_template_build(template_id, build_id, payload)
         status = None

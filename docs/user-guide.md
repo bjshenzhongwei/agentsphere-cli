@@ -559,6 +559,85 @@ ags template create \
 }
 ```
 
+#### 模板存储挂载
+
+`template create` 和 `template build` 都支持直接挂载 OBS、SFS Turbo 和会话存储。每种存储的字段都有独立参数，不需要把配置拼成 JSON 字符串。
+
+只读挂载 OBS 桶：
+
+```bash
+ags template create \
+  --name stored-template \
+  --from-image "<镜像地址>" \
+  --obs-bucket my-obs-bucket \
+  --obs-bucket-path /datasets \
+  --obs-mount-dir /mnt/data \
+  --obs-read-only
+```
+
+OBS 参数：
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `--obs-bucket` | 是 | OBS 桶名称 |
+| `--obs-bucket-path` | 否 | 桶内路径，服务端默认 `/` |
+| `--obs-mount-dir` | 是 | 沙箱内挂载目录，必须是 Linux 绝对路径 |
+| `--obs-read-only` | 否 | 以只读方式挂载；省略时为读写 |
+
+挂载 SFS Turbo。SFS Turbo 必须使用私网模式，并提供目标项目、VPC 和子网：
+
+```bash
+ags template create \
+  --name shared-template \
+  --from-image "<镜像地址>" \
+  --sfs-turbo-id "<SFS Turbo ID>" \
+  --sfs-share-root /share \
+  --sfs-share-path /project \
+  --sfs-mount-dir /mnt/shared \
+  --sfs-read-only \
+  --sfs-with-session-credential \
+  --network-mode private \
+  --target-project-id "<项目 ID>" \
+  --target-vpc-id "<VPC ID>" \
+  --target-subnet-id "<子网 ID>" \
+  --target-security-group-id "<安全组 ID>"
+```
+
+SFS Turbo 参数：
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `--sfs-turbo-id` | 是 | SFS Turbo 文件系统 ID |
+| `--sfs-share-root` | 否 | SFS Turbo 共享根路径 |
+| `--sfs-share-path` | 否 | 要访问的共享路径 |
+| `--sfs-mount-dir` | 是 | 沙箱内挂载目录，必须是 Linux 绝对路径 |
+| `--sfs-read-only` | 否 | 以只读方式挂载；省略时为读写 |
+| `--sfs-with-session-credential` | 否 | 为挂载携带会话临时凭证 |
+
+同时配置 OBS、SFS Turbo 和会话存储：
+
+```bash
+ags template create \
+  --name all-storage-template \
+  --from-image "<镜像地址>" \
+  --obs-bucket my-obs-bucket \
+  --obs-bucket-path /input \
+  --obs-mount-dir /mnt/input \
+  --obs-read-only \
+  --sfs-turbo-id "<SFS Turbo ID>" \
+  --sfs-share-path /project \
+  --sfs-mount-dir /mnt/project \
+  --session-storage-mount-dir /workspace/session \
+  --network-mode private \
+  --target-project-id "<项目 ID>" \
+  --target-vpc-id "<VPC ID>" \
+  --target-subnet-id "<子网 ID>"
+```
+
+`--session-storage-mount-dir` 设置会话级存储的挂载目录，同样必须是 Linux 绝对路径。`--network-mode public` 时不能传入目标项目、VPC、子网或安全组；`private` 时项目、VPC 和子网必填，安全组可选且 `--target-security-group-id` 可重复。
+
+上述存储参数也可以用于 `ags template build TEMPLATE_ID BUILD_ID ...`。CLI 会在调用 API 前检查必填字段、绝对路径、挂载数量，以及 SFS Turbo 与私网配置之间的关系。
+
 ### 6.4 启动构建：`ags template build`
 
 对已有模板和构建 ID 启动基础构建：

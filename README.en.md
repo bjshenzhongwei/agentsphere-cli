@@ -67,7 +67,7 @@ The uninstaller removes the CLI tool and asks whether to remove `~/.agentsphere`
 - `ags sandbox exec` — execute a command in a sandbox, with optional live output via the E2B Commands API.
 - `ags sandbox file upload|download` — transfer files via the E2B Filesystem API.
 - `ags sandbox code run` — run code in a code-interpreter template; requires the `code` extra.
-- `ags template list|show|create|build|status|delete|build-delete` — manage templates and build artifacts.
+- `ags template list|show|create|build|status|delete|build-delete` — manage templates and build artifacts, including OBS, SFS Turbo, and session storage mounts.
 - `ags sandbox login` — open an interactive terminal using the E2B SDK PTY API; requires the `login` extra.
 - `ags status` / `ags doctor` — inspect effective local configuration or diagnose dependencies and cloud connectivity.
 - `ags schema` — output a machine-readable command and parameter schema.
@@ -197,6 +197,8 @@ Text output shows the sandbox ID, state, and lifetime. JSON output under `-o jso
 ### Advanced template and sandbox operations
 
 `ags template` covers template creation, inspection, deletion, and build creation, status, and deletion. `template create --from-image ...` creates the template and immediately submits a build. `--wait` polls until the build is `ready`; on an `error` status, it reports the server-provided reason. Supply complex build configuration with `--request @build.json`, inline JSON, or `--request -` for standard input. Deleting a template build also deletes sandboxes created from that build.
+
+Template creation and builds expose first-class storage options. OBS uses `--obs-bucket`, `--obs-bucket-path`, `--obs-mount-dir`, and `--obs-read-only`. SFS Turbo uses `--sfs-turbo-id`, `--sfs-share-root`, `--sfs-share-path`, `--sfs-mount-dir`, `--sfs-read-only`, and `--sfs-with-session-credential`. Session storage uses `--session-storage-mount-dir`. SFS Turbo also requires `--network-mode private` with project, VPC, and subnet options. See the [User Guide](docs/user-guide.en.md#template-storage-mounts) for complete examples.
 
 `sandbox timeout set` can extend or shorten a running sandbox's lifetime. `sandbox refresh` can only extend it and is suitable for heartbeat renewal. `sandbox get` returns server-side state, resource limits, lifecycle, network, and storage configuration.
 

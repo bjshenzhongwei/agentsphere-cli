@@ -559,6 +559,85 @@ Fields inside `--request` use the AgentSphere StartTemplateBuild request format:
 }
 ```
 
+#### Template storage mounts
+
+Both `template create` and `template build` support OBS, SFS Turbo, and session storage through dedicated options. You do not need to encode mount configuration in a JSON string.
+
+Mount an OBS bucket read-only:
+
+```bash
+ags template create \
+  --name stored-template \
+  --from-image "<IMAGE>" \
+  --obs-bucket my-obs-bucket \
+  --obs-bucket-path /datasets \
+  --obs-mount-dir /mnt/data \
+  --obs-read-only
+```
+
+OBS options:
+
+| Option | Required | Description |
+| --- | --- | --- |
+| `--obs-bucket` | Yes | OBS bucket name |
+| `--obs-bucket-path` | No | Path inside the bucket; the server default is `/` |
+| `--obs-mount-dir` | Yes | Mount directory inside the sandbox; must be an absolute Linux path |
+| `--obs-read-only` | No | Mount read-only; omit the flag for read/write access |
+
+Mount SFS Turbo. SFS Turbo requires private networking and a target project, VPC, and subnet:
+
+```bash
+ags template create \
+  --name shared-template \
+  --from-image "<IMAGE>" \
+  --sfs-turbo-id "<SFS_TURBO_ID>" \
+  --sfs-share-root /share \
+  --sfs-share-path /project \
+  --sfs-mount-dir /mnt/shared \
+  --sfs-read-only \
+  --sfs-with-session-credential \
+  --network-mode private \
+  --target-project-id "<PROJECT_ID>" \
+  --target-vpc-id "<VPC_ID>" \
+  --target-subnet-id "<SUBNET_ID>" \
+  --target-security-group-id "<SECURITY_GROUP_ID>"
+```
+
+SFS Turbo options:
+
+| Option | Required | Description |
+| --- | --- | --- |
+| `--sfs-turbo-id` | Yes | SFS Turbo file system ID |
+| `--sfs-share-root` | No | SFS Turbo share root |
+| `--sfs-share-path` | No | Share path to access |
+| `--sfs-mount-dir` | Yes | Mount directory inside the sandbox; must be an absolute Linux path |
+| `--sfs-read-only` | No | Mount read-only; omit the flag for read/write access |
+| `--sfs-with-session-credential` | No | Include a session credential for the mount |
+
+Configure OBS, SFS Turbo, and session storage together:
+
+```bash
+ags template create \
+  --name all-storage-template \
+  --from-image "<IMAGE>" \
+  --obs-bucket my-obs-bucket \
+  --obs-bucket-path /input \
+  --obs-mount-dir /mnt/input \
+  --obs-read-only \
+  --sfs-turbo-id "<SFS_TURBO_ID>" \
+  --sfs-share-path /project \
+  --sfs-mount-dir /mnt/project \
+  --session-storage-mount-dir /workspace/session \
+  --network-mode private \
+  --target-project-id "<PROJECT_ID>" \
+  --target-vpc-id "<VPC_ID>" \
+  --target-subnet-id "<SUBNET_ID>"
+```
+
+`--session-storage-mount-dir` sets the mount directory for session storage and must be an absolute Linux path. With `--network-mode public`, target project, VPC, subnet, and security-group options are not allowed. With `private`, project, VPC, and subnet are required; security groups are optional and `--target-security-group-id` may be repeated.
+
+The same storage options work with `ags template build TEMPLATE_ID BUILD_ID ...`. The CLI validates required fields, absolute paths, mount limits, and the relationship between SFS Turbo and private networking before calling the API.
+
 ### 6.4 Start a build: `ags template build`
 
 Start a basic build for an existing template and build ID:

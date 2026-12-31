@@ -60,7 +60,7 @@ irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/uninst
 - `ags sandbox exec` - 在沙箱内执行命令并支持实时输出（E2B Commands API）
 - `ags sandbox file upload|download` - 上传或下载文件（E2B Filesystem API）
 - `ags sandbox code run` - 在代码解释器模板中运行代码（需安装 `code` 可选依赖）
-- `ags template list|show|create|build|status|delete|build-delete` - 管理模板和构建产物
+- `ags template list|show|create|build|status|delete|build-delete` - 管理模板和构建产物，支持 OBS、SFS Turbo 和会话存储挂载
 - `ags sandbox login` - 登录沙箱实例，获得交互式终端（基于 E2B SDK PTY，对应 agr instance login；需安装 login 可选依赖）
 - `ags status` / `ags doctor` - 查看本地配置，或诊断依赖和云端连通性
 - `ags schema` - 输出机器可读的命令与参数结构
@@ -190,6 +190,8 @@ JSON 输出沿用统一信封，`Data.Items` 为当前页的沙箱数组，`Data
 ### 模板与沙箱高级操作说明
 
 `ags template` 覆盖模板创建、查询、删除以及构建的启动、状态和删除。`template create --from-image ...` 会在创建模板后自动提交构建；`--wait` 会轮询到 `ready`，遇到 `error` 时输出服务端返回的原因。复杂的构建参数可通过 `--request @build.json`、内联 JSON 或 `--request -`（标准输入）传入。删除模板构建会级联删除由该构建启动的沙箱。
+
+模板创建和构建提供独立的存储挂载参数：OBS 使用 `--obs-bucket`、`--obs-bucket-path`、`--obs-mount-dir` 和 `--obs-read-only`；SFS Turbo 使用 `--sfs-turbo-id`、`--sfs-share-root`、`--sfs-share-path`、`--sfs-mount-dir`、`--sfs-read-only` 和 `--sfs-with-session-credential`；会话存储使用 `--session-storage-mount-dir`。SFS Turbo 还需使用 `--network-mode private` 并提供项目、VPC、子网参数。完整示例见[用户手册](docs/user-guide.md#模板存储挂载)。
 
 `sandbox timeout set` 可延长或缩短运行中沙箱的存活时间；`sandbox refresh` 只能延长，适合作为心跳续期。`sandbox get` 返回服务端的详细状态、资源规格、生命周期和存储配置。
 
