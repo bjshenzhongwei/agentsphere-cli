@@ -1,6 +1,7 @@
 import shlex
 import sys
 import threading
+from pathlib import Path
 
 import click
 
@@ -14,8 +15,8 @@ from ..api.sandbox import (
     parse_key_values,
 )
 from ..config import require_credentials, resolve_settings
-from ..errors import ApiError, CliError
-from ..output import build_envelope, emit_json
+from ..errors import ApiError, CliError, ConfigError
+from ..output import build_envelope, emit_json, emit_ndjson
 
 @click.group()
 def sandbox():
@@ -30,6 +31,43 @@ def _build_client(ctx, api_key, api_url, region) -> AgentSphereClient:
     )
     require_credentials(settings)
     return AgentSphereClient(settings.api_url, settings.api_key)
+
+
+def _remote_settings(ctx, api_key, api_url, region, sandbox_url=None):
+    settings = resolve_settings(
+        cli_values={
+            "api_key": api_key,
+            "api_url": api_url,
+            "region": region,
+            "sandbox_url": sandbox_url,
+        },
+        config=ctx.obj["config"],
+        environ=ctx.obj["environ"],
+    )
+    require_credentials(settings)
+    if not settings.sandbox_url:
+        raise ConfigError(
+            "缺少数据面访问地址（入站网关公网域名）：请在 AgentSphere 控制台的“沙箱模板”详情页"
+            " → 网络配置 → 入站网关“公网域名”中查看，然后通过 --sandbox-url 参数、"
+            "环境变量 AGENTSPHERE_SANDBOX_URL（或 E2B_SANDBOX_URL）或 ags init --sandbox-url 配置。"
+        )
+    return settings
+
+
+def _connect_remote_sandbox(ctx, sandbox_id, api_key, api_url, region, sandbox_url=None):
+    _require_e2b_patch()
+    settings = _remote_settings(ctx, api_key, api_url, region, sandbox_url)
+    from e2b import Sandbox
+
+    try:
+        return Sandbox.connect(
+            sandbox_id,
+            api_key=settings.api_key,
+            api_url=settings.api_url,
+            sandbox_url=settings.sandbox_url,
+        )
+    except Exception as e:
+        raise CliError(f"连接沙箱失败: {e}") from e
 
 
 def _fetch_sandboxes(
@@ -214,7 +252,7 @@ def sandbox_delete(
                 click.echo(f"  - {sandbox_id}")
         return
 
-    if not yes and _stdin_is_tty():
+    if not yes and not ctx.obj.get("non_interactive") and _stdin_is_tty():
         click.echo("以下沙箱将被永久删除，且无法恢复：")
         for sandbox_id in sandbox_ids:
             click.echo(f"  - {sandbox_id}")
@@ -411,6 +449,440 @@ def resume(ctx, sandbox_id, timeout, api_key, api_url, region, output, jq_expr):
     click.echo("提示: 令牌可用于访问沙箱，请妥善保存。")
 
 
+@sandbox.command("get")
+@click.argument("sandbox_id")
+@click.option("--api-key", default=None)
+@click.option("--api-url", default=None)
+@click.option("--region", default=None)
+@click.option("-o", "--output", type=click.Choice(["text", "json"]), default="text")
+@click.option("--jq", "jq_expr", default=None)
+@click.pass_context
+def sandbox_get(ctx, sandbox_id, api_key, api_url, region, output, jq_expr):
+    """查询沙箱详情（ShowSandbox API）。"""
+    with _build_client(ctx, api_key, api_url, region) as client:
+        result = client.show_sandbox(sandbox_id)
+    if output == "json" or jq_expr:
+        emit_json(build_envelope("ags sandbox get", result), jq_expr)
+        return
+    click.echo(f"沙箱 ID: {result.get('sandboxID', sandbox_id)}")
+    click.echo(f"  名称:       {result.get('name') or '-'}")
+    click.echo(f"  状态:       {result.get('state') or '-'}")
+    click.echo(f"  详细状态:   {result.get('detailedState') or '-'}")
+    click.echo(f"  模板 ID:    {result.get('templateID') or '-'}")
+    click.echo(f"  构建 ID:    {result.get('buildID') or '-'}")
+    click.echo(f"  规格:       {result.get('cpuCount', '-')}C/{result.get('memoryMB', '-')}MB")
+    click.echo(f"  启动时间:   {result.get('startedAt') or '-'}")
+    click.echo(f"  过期时间:   {result.get('endAt') or '-'}")
+    click.echo(f"  存活时长:   {result.get('timeout', '-')} 秒")
+    if result.get("errorMessage"):
+        click.echo(f"  错误信息:   {result['errorMessage']}")
+
+
+@sandbox.group("timeout")
+def sandbox_timeout():
+    """管理运行中沙箱的存活时间。"""
+
+
+@sandbox_timeout.command("set")
+@click.argument("sandbox_id")
+@click.option(
+    "--timeout",
+    type=click.IntRange(60, 1296000),
+    required=True,
+    help="新的存活时长（秒），范围 60-1296000",
+)
+@click.option("--api-key", default=None)
+@click.option("--api-url", default=None)
+@click.option("--region", default=None)
+@click.option("-o", "--output", type=click.Choice(["text", "json"]), default="text")
+@click.option("--jq", "jq_expr", default=None)
+@click.pass_context
+def sandbox_timeout_set(
+    ctx, sandbox_id, timeout, api_key, api_url, region, output, jq_expr
+):
+    """设置运行中沙箱的存活时间，可延长或缩短（E2B Set Sandbox Timeout）。"""
+    with _build_client(ctx, api_key, api_url, region) as client:
+        client.set_sandbox_timeout(sandbox_id, timeout)
+    data = {"sandboxID": sandbox_id, "timeout": timeout}
+    if output == "json" or jq_expr:
+        emit_json(build_envelope("ags sandbox timeout set", data), jq_expr)
+    else:
+        click.echo(f"沙箱 {sandbox_id} 的存活时长已设置为 {timeout} 秒。")
+
+
+@sandbox.command("refresh")
+@click.argument("sandbox_id")
+@click.option(
+    "--duration",
+    type=click.IntRange(0, 3600),
+    default=None,
+    help="延长的存活秒数，0-3600；距离上次续期不足 15 秒时按 15 秒处理",
+)
+@click.option("--api-key", default=None)
+@click.option("--api-url", default=None)
+@click.option("--region", default=None)
+@click.option("-o", "--output", type=click.Choice(["text", "json"]), default="text")
+@click.option("--jq", "jq_expr", default=None)
+@click.pass_context
+def sandbox_refresh(ctx, sandbox_id, duration, api_key, api_url, region, output, jq_expr):
+    """刷新运行中沙箱的存活时间，只能延长（RefreshSandbox API）。"""
+    with _build_client(ctx, api_key, api_url, region) as client:
+        client.refresh_sandbox(sandbox_id, duration)
+    data = {"sandboxID": sandbox_id, "duration": duration, "refreshed": True}
+    if output == "json" or jq_expr:
+        emit_json(build_envelope("ags sandbox refresh", data), jq_expr)
+    else:
+        suffix = f" {duration} 秒" if duration is not None else "（服务端默认 15 秒）"
+        click.echo(f"沙箱 {sandbox_id} 存活时间已刷新{suffix}。")
+
+
+@sandbox.command("exec")
+@click.argument("sandbox_id")
+@click.argument("command", nargs=-1, required=True)
+@click.option("--user", default="root", show_default=True, help="执行用户")
+@click.option("--cwd", default=None, help="工作目录")
+@click.option("--env", "envs", multiple=True, help="环境变量 KEY=VALUE，可重复")
+@click.option("--timeout", type=click.IntRange(1, 1296000), default=60, show_default=True)
+@click.option("--stream", is_flag=True, help="实时输出 stdout/stderr；可配合 -o ndjson")
+@click.option("--sandbox-url", default=None, help="AgentSphere 数据面访问地址")
+@click.option("--api-key", default=None)
+@click.option("--api-url", default=None)
+@click.option("--region", default=None)
+@click.option(
+    "-o",
+    "--output",
+    type=click.Choice(["text", "json", "ndjson"]),
+    default="text",
+)
+@click.option("--jq", "jq_expr", default=None)
+@click.pass_context
+def sandbox_exec(
+    ctx,
+    sandbox_id,
+    command,
+    user,
+    cwd,
+    envs,
+    timeout,
+    stream,
+    sandbox_url,
+    api_key,
+    api_url,
+    region,
+    output,
+    jq_expr,
+):
+    """在沙箱内执行非交互式 Shell 命令（E2B Commands API）。"""
+    if output == "json" and stream:
+        raise ConfigError("--stream 不能与 -o json 同时使用；实时流请使用 -o ndjson")
+    if output == "ndjson" and jq_expr:
+        raise ConfigError("--jq 不能与 -o ndjson 同时使用")
+    if output != "json" and jq_expr:
+        raise ConfigError("--jq 需要同时指定 -o json")
+    env_vars = parse_key_values(envs, "--env", 50)
+    rendered_command = shlex.join(command)
+    callbacks = {}
+    if stream:
+        if output == "ndjson":
+            callbacks = {
+                "on_stdout": lambda data: emit_ndjson({"event": "stdout", "data": str(data)}),
+                "on_stderr": lambda data: emit_ndjson({"event": "stderr", "data": str(data)}),
+            }
+        else:
+            callbacks = {
+                "on_stdout": lambda data: click.echo(str(data), nl=False),
+                "on_stderr": lambda data: click.echo(str(data), nl=False, err=True),
+            }
+
+    sandbox = _connect_remote_sandbox(
+        ctx, sandbox_id, api_key, api_url, region, sandbox_url
+    )
+    try:
+        result = sandbox.commands.run(
+            rendered_command,
+            envs=env_vars or None,
+            user=user,
+            cwd=cwd,
+            timeout=timeout,
+            **callbacks,
+        )
+    except Exception as e:
+        raise CliError(f"执行沙箱命令失败: {e}") from e
+
+    data = {
+        "sandboxID": sandbox_id,
+        "command": rendered_command,
+        "stdout": result.stdout,
+        "stderr": result.stderr,
+        "exitCode": result.exit_code,
+    }
+    if output == "json":
+        emit_json(build_envelope("ags sandbox exec", data), jq_expr)
+    elif output == "ndjson":
+        if stream:
+            emit_ndjson({"event": "exit", "exitCode": result.exit_code})
+        else:
+            emit_ndjson(data)
+    elif not stream:
+        if result.stdout:
+            click.echo(result.stdout, nl=False)
+        if result.stderr:
+            click.echo(result.stderr, nl=False, err=True)
+
+    if result.exit_code != 0:
+        raise CliError(f"远端命令退出码为 {result.exit_code}")
+
+
+@sandbox.group("file")
+def sandbox_file():
+    """在本地与沙箱之间传输文件（E2B Filesystem API）。"""
+
+
+def _read_local_file(path: str) -> bytes:
+    if path == "-":
+        stream = getattr(sys.stdin, "buffer", None)
+        return stream.read() if stream is not None else sys.stdin.read().encode()
+    try:
+        return Path(path).read_bytes()
+    except OSError as e:
+        raise ConfigError(f"无法读取本地文件 “{path}”: {e}") from e
+
+
+def _write_local_file(path: str, data: bytes) -> None:
+    if path == "-":
+        stream = getattr(sys.stdout, "buffer", None)
+        if stream is None:
+            raise ConfigError("当前标准输出不支持写入二进制数据")
+        stream.write(data)
+        stream.flush()
+        return
+    try:
+        Path(path).write_bytes(data)
+    except OSError as e:
+        raise ConfigError(f"无法写入本地文件 “{path}”: {e}") from e
+
+
+@sandbox_file.command("upload")
+@click.argument("sandbox_id")
+@click.argument("local_path")
+@click.argument("remote_path")
+@click.option("--user", default=None, help="文件系统操作使用的用户")
+@click.option("--sandbox-url", default=None)
+@click.option("--api-key", default=None)
+@click.option("--api-url", default=None)
+@click.option("--region", default=None)
+@click.option("-o", "--output", type=click.Choice(["text", "json"]), default="text")
+@click.option("--jq", "jq_expr", default=None)
+@click.pass_context
+def sandbox_file_upload(
+    ctx,
+    sandbox_id,
+    local_path,
+    remote_path,
+    user,
+    sandbox_url,
+    api_key,
+    api_url,
+    region,
+    output,
+    jq_expr,
+):
+    """上传文件到沙箱；本地路径使用 - 可从 stdin 读取二进制。"""
+    data = _read_local_file(local_path)
+    sandbox = _connect_remote_sandbox(
+        ctx, sandbox_id, api_key, api_url, region, sandbox_url
+    )
+    try:
+        written = sandbox.files.write(remote_path, data, user=user)
+    except Exception as e:
+        raise CliError(f"上传文件失败: {e}") from e
+    result = {
+        "sandboxID": sandbox_id,
+        "path": getattr(written, "path", remote_path),
+        "bytes": len(data),
+    }
+    if output == "json" or jq_expr:
+        emit_json(build_envelope("ags sandbox file upload", result), jq_expr)
+    else:
+        click.echo(f"已上传 {len(data)} 字节到 {result['path']}。")
+
+
+@sandbox_file.command("download")
+@click.argument("sandbox_id")
+@click.argument("remote_path")
+@click.argument("local_path")
+@click.option("--user", default=None, help="文件系统操作使用的用户")
+@click.option("--sandbox-url", default=None)
+@click.option("--api-key", default=None)
+@click.option("--api-url", default=None)
+@click.option("--region", default=None)
+@click.option("-o", "--output", type=click.Choice(["text", "json"]), default="text")
+@click.option("--jq", "jq_expr", default=None)
+@click.pass_context
+def sandbox_file_download(
+    ctx,
+    sandbox_id,
+    remote_path,
+    local_path,
+    user,
+    sandbox_url,
+    api_key,
+    api_url,
+    region,
+    output,
+    jq_expr,
+):
+    """从沙箱下载文件；本地路径使用 - 可写入 stdout。"""
+    if local_path == "-" and (output == "json" or jq_expr):
+        raise ConfigError("下载到 stdout 时不能同时使用 JSON 输出")
+    sandbox = _connect_remote_sandbox(
+        ctx, sandbox_id, api_key, api_url, region, sandbox_url
+    )
+    try:
+        data = sandbox.files.read(remote_path, format="bytes", user=user)
+    except Exception as e:
+        raise CliError(f"下载文件失败: {e}") from e
+    if not isinstance(data, bytes):
+        data = bytes(data)
+    _write_local_file(local_path, data)
+    result = {
+        "sandboxID": sandbox_id,
+        "path": remote_path,
+        "localPath": local_path,
+        "bytes": len(data),
+    }
+    if output == "json" or jq_expr:
+        emit_json(build_envelope("ags sandbox file download", result), jq_expr)
+    elif local_path != "-":
+        click.echo(f"已下载 {len(data)} 字节到 {local_path}。")
+
+
+def _model_data(value):
+    if value is None:
+        return None
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    if isinstance(value, (str, int, float, bool, list, dict)):
+        return value
+    return str(value)
+
+
+@sandbox.group("code")
+def sandbox_code():
+    """在代码解释器沙箱中运行代码。"""
+
+
+@sandbox_code.command("run")
+@click.argument("sandbox_id")
+@click.option("-l", "--language", default="python", show_default=True, help="代码语言")
+@click.option("-c", "--code", default=None, help="直接传入代码字符串")
+@click.option("-f", "--file", "code_file", type=click.Path(exists=True, dir_okay=False), default=None)
+@click.option("--env", "envs", multiple=True, help="环境变量 KEY=VALUE，可重复")
+@click.option("--timeout", type=click.IntRange(1, 1296000), default=60, show_default=True)
+@click.option("--stream", is_flag=True, help="实时输出代码执行日志")
+@click.option("--sandbox-url", default=None)
+@click.option("--api-key", default=None)
+@click.option("--api-url", default=None)
+@click.option("--region", default=None)
+@click.option("-o", "--output", type=click.Choice(["text", "json", "ndjson"]), default="text")
+@click.option("--jq", "jq_expr", default=None)
+@click.pass_context
+def sandbox_code_run(
+    ctx,
+    sandbox_id,
+    language,
+    code,
+    code_file,
+    envs,
+    timeout,
+    stream,
+    sandbox_url,
+    api_key,
+    api_url,
+    region,
+    output,
+    jq_expr,
+):
+    """通过 e2b-code-interpreter 执行代码；可用语言取决于模板预装环境。"""
+    if (code is None) == (code_file is None):
+        raise ConfigError("必须且只能指定 --code 或 --file 之一")
+    if output == "json" and stream:
+        raise ConfigError("--stream 不能与 -o json 同时使用")
+    if jq_expr and output != "json":
+        raise ConfigError("--jq 需要同时指定 -o json")
+    try:
+        from e2b_code_interpreter import Sandbox as CodeSandbox
+    except ImportError as e:
+        raise ConfigError("缺少代码解释器依赖：请运行 uv sync --extra code") from e
+    source = code if code is not None else Path(code_file).read_text(encoding="utf-8")
+    env_vars = parse_key_values(envs, "--env", 50)
+    callbacks = {}
+    if stream:
+        def output_message(kind):
+            def callback(message):
+                line = getattr(message, "line", str(message))
+                if output == "ndjson":
+                    emit_ndjson({"event": kind, "data": line})
+                elif kind == "stderr":
+                    click.echo(line, nl=False, err=True)
+                else:
+                    click.echo(line, nl=False)
+            return callback
+
+        callbacks = {
+            "on_stdout": output_message("stdout"),
+            "on_stderr": output_message("stderr"),
+        }
+
+    _require_e2b_patch()
+    settings = _remote_settings(ctx, api_key, api_url, region, sandbox_url)
+    try:
+        sandbox = CodeSandbox.connect(
+            sandbox_id,
+            api_key=settings.api_key,
+            api_url=settings.api_url,
+            sandbox_url=settings.sandbox_url,
+        )
+        execution = sandbox.run_code(
+            source,
+            language=language,
+            envs=env_vars or None,
+            timeout=timeout,
+            **callbacks,
+        )
+    except Exception as e:
+        raise CliError(f"执行沙箱代码失败: {e}") from e
+
+    logs = execution.logs
+    results = [_model_data(item) for item in execution.results]
+    error = _model_data(execution.error)
+    data = {
+        "sandboxID": sandbox_id,
+        "language": language,
+        "stdout": getattr(logs, "stdout", []),
+        "stderr": getattr(logs, "stderr", []),
+        "results": results,
+        "error": error,
+    }
+    if output == "json":
+        emit_json(build_envelope("ags sandbox code run", data), jq_expr)
+    elif output == "ndjson":
+        if stream:
+            emit_ndjson({"event": "result", "results": results, "error": error})
+        else:
+            emit_ndjson(data)
+    elif not stream:
+        for line in data["stdout"]:
+            click.echo(line, nl=False)
+        for line in data["stderr"]:
+            click.echo(line, nl=False, err=True)
+        for result in results:
+            if isinstance(result, dict) and result.get("text") is not None:
+                click.echo(result["text"])
+    if error is not None:
+        raise CliError("沙箱代码执行返回错误")
+
+
 def _pump_output(handle, stop) -> None:
     try:
         for stdout, stderr, pty_out in handle:
@@ -459,48 +931,12 @@ def _require_e2b_patch() -> None:
 @click.pass_context
 def login(ctx, sandbox_id, user, cwd, api_key, api_url, region, sandbox_url):
     """登录沙箱实例，获得交互式终端（对应 agr instance login）。"""
-    from ..errors import ConfigError
     from ..terminal import RawTerminal, terminal_size
 
-    _require_e2b_patch()
-
-    settings = resolve_settings(
-        cli_values={
-            "api_key": api_key,
-            "api_url": api_url,
-            "region": region,
-            "sandbox_url": sandbox_url,
-        },
-        config=ctx.obj["config"],
-        environ=ctx.obj["environ"],
+    sandbox = _connect_remote_sandbox(
+        ctx, sandbox_id, api_key, api_url, region, sandbox_url
     )
-    require_credentials(settings)
-    if not settings.api_url:
-        raise ConfigError(
-            "缺少 API 访问地址：请通过 --api-url/--region 参数、环境变量 "
-            "AGENTSPHERE_API_URL/AGENTSPHERE_REGION 或运行 ags init 进行配置"
-        )
-    if not settings.sandbox_url:
-        raise ConfigError(
-            "缺少数据面访问地址（入站网关公网域名）：请在 AgentSphere 控制台的“沙箱模板”详情页"
-            " → 网络配置 → 入站网关“公网域名”中查看（格式 https://<域名>.huaweicloud-agentnetwork.com，"
-            "须与模板绑定的网关一致），然后通过 --sandbox-url 参数、环境变量 AGENTSPHERE_SANDBOX_URL"
-            "（或 E2B_SANDBOX_URL）或 ags init --sandbox-url 配置。"
-            "详见 https://support.huaweicloud.com/sdkreference-agentsphere/agentsphere_05_0001.html"
-        )
-
-    from e2b import Sandbox
     from e2b.sandbox.commands.command_handle import PtySize
-
-    try:
-        sandbox = Sandbox.connect(
-            sandbox_id,
-            api_key=settings.api_key,
-            api_url=settings.api_url,
-            sandbox_url=settings.sandbox_url,
-        )
-    except Exception as e:
-        raise CliError(f"连接沙箱失败: {e}") from e
 
     click.echo(
         f"已连接沙箱 {sandbox_id}，正在建立交互式终端（输入 exit 或按 Ctrl+D 退出）...",

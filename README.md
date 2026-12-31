@@ -18,7 +18,7 @@ Windows（PowerShell）：
 irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/install.ps1 | iex
 ```
 
-可选环境变量：`SKIP_PATCH=1`（跳过华为 E2B SDK patch，默认安装；login 功能需要 patch）、`SKIP_LOGIN=1`（只装核心功能，不含 e2b 和 patch）、`NO_CONFIG=1`（跳过凭证配置询问）：
+可选环境变量：`SKIP_PATCH=1`（跳过华为 E2B SDK patch，默认安装；数据面功能需要 patch）、`SKIP_LOGIN=1`（只装控制面功能，不含 e2b、code interpreter 和 patch）、`NO_CONFIG=1`（跳过凭证配置询问）：
 
 ```bash
 # 示例：只安装核心功能
@@ -49,9 +49,17 @@ irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/uninst
 - `ags sandbox list` - 查询和过滤沙箱实例（ListSandboxes API）
 - `ags sandbox delete` - 删除一个或多个沙箱实例（DeleteSandbox API）
 - `ags sandbox create` - 基于模板创建沙箱实例（CreateSandbox API）
+- `ags sandbox get` - 查询沙箱详情（ShowSandbox API）
 - `ags sandbox pause` - 暂停沙箱实例（PauseSandbox API）
 - `ags sandbox resume` - 恢复暂停的沙箱实例（ConnectSandboxV2 API）
+- `ags sandbox timeout set|refresh` - 设置或刷新运行中沙箱的存活时间
+- `ags sandbox exec` - 在沙箱内执行命令并支持实时输出（E2B Commands API）
+- `ags sandbox file upload|download` - 上传或下载文件（E2B Filesystem API）
+- `ags sandbox code run` - 在代码解释器模板中运行代码（需安装 `code` 可选依赖）
+- `ags template list|show|create|build|status|delete|build-delete` - 管理模板和构建产物
 - `ags sandbox login` - 登录沙箱实例，获得交互式终端（基于 E2B SDK PTY，对应 agr instance login；需安装 login 可选依赖）
+- `ags status` / `ags doctor` - 查看本地配置，或诊断依赖和云端连通性
+- `ags schema` - 输出机器可读的命令与参数结构
 
 ## 安装与使用
 
@@ -66,6 +74,9 @@ uv sync
 
 # login 功能需安装可选依赖
 uv sync --extra login
+
+# 代码解释器功能额外安装 code 可选依赖
+uv sync --extra code
 
 # 连接 AgentSphere 沙箱还需安装华为官方 E2B SDK patch（见“登录沙箱说明”）
 
@@ -109,6 +120,33 @@ uv run ags sandbox pause <沙箱ID> --no-memory
 # 恢复暂停的沙箱，并将存活时长设置为 600 秒
 uv run ags sandbox resume <沙箱ID> --timeout 600
 
+# 查询详情，修改或延长存活时间
+uv run ags sandbox get <沙箱ID>
+uv run ags sandbox timeout set <沙箱ID> --timeout 1800
+uv run ags sandbox refresh <沙箱ID> --duration 600
+
+# 执行 Shell 命令；远端命令放在 -- 后
+uv run ags sandbox exec <沙箱ID> --cwd /workspace -- python app.py
+uv run ags sandbox exec <沙箱ID> --stream -o ndjson -- tail -f /tmp/app.log
+
+# 上传、下载文件；- 表示本地 stdin/stdout
+uv run ags sandbox file upload <沙箱ID> ./app.py /workspace/app.py
+uv run ags sandbox file download <沙箱ID> /workspace/result.json ./result.json
+
+# 通过代码解释器模板运行代码
+uv run ags sandbox code run <沙箱ID> -l python -c "print('hello')"
+
+# 管理模板和异步构建
+uv run ags template list
+uv run ags template show <模板ID>
+uv run ags template create --name demo --from-image <镜像地址> --wait
+uv run ags template status <模板ID> <构建ID>
+
+# 本地检查和机器可读命令结构
+uv run ags status
+uv run ags doctor
+uv run ags schema
+
 # 登录沙箱实例（交互式终端；需配置数据面网关域名，见下方说明）
 uv run ags sandbox login <沙箱ID>
 uv run ags sandbox login <沙箱ID> --user root --cwd /app
@@ -147,6 +185,16 @@ JSON 输出沿用统一信封，`Data.Items` 为当前页的沙箱数组，`Data
 `ags sandbox resume SANDBOX_ID` 对应华为云 [连接沙箱（v2）- ConnectSandboxV2](https://support.huaweicloud.com/api-agentsphere/ConnectSandboxV2.html)。暂停的沙箱会恢复运行；如果沙箱已经运行，该接口会刷新存活时间。`--timeout` 指定恢复后的初始存活时长（秒），取值 1-1296000，默认 300。
 
 成功时文本输出显示沙箱 ID、状态和存活时长；使用 `-o json` 时可从 `Data` 读取 API 返回的访问令牌，`--jq '.Data.sandboxID'` 等点路径过滤同样可用。
+
+### 模板与沙箱高级操作说明
+
+`ags template` 覆盖模板创建、查询、删除以及构建的启动、状态和删除。`template create --from-image ...` 会在创建模板后自动提交构建；`--wait` 会轮询到 `ready`，遇到 `error` 时输出服务端返回的原因。复杂的构建参数可通过 `--request template.json`、`--request @build.json` 或 `--request -` 传入。删除模板构建会级联删除由该构建启动的沙箱。
+
+`sandbox timeout set` 可延长或缩短运行中沙箱的存活时间；`sandbox refresh` 只能延长，适合作为心跳续期。`sandbox get` 返回服务端的详细状态、资源规格、生命周期和存储配置。
+
+`sandbox exec`、`sandbox file` 和 `sandbox code run` 使用 E2B 数据面协议，需要配置数据面网关地址并安装 `agentsphere-e2b-patch`。`exec --stream -o ndjson` 每行输出一个 JSON 事件，适合脚本或日志采集。`code run` 的可用语言取决于代码解释器模板实际预装的环境。
+
+`ags --non-interactive` 可关闭删除确认；`ags status` 不访问网络，`ags doctor` 默认额外检查 API 连通性，使用 `--offline` 可只检查本地配置和依赖。
 
 ### 登录沙箱（login）说明
 
@@ -222,8 +270,8 @@ pip install agentsphere-cli
 # 或
 uv tool install agentsphere-cli
 
-# 含 login 功能
-pip install agentsphere-cli[login]
+# 含 login、exec、file 和 code 功能
+pip install "agentsphere-cli[login,code]"
 
 # 不安装，直接运行
 uvx --from agentsphere-cli ags region list

@@ -7,8 +7,8 @@ set -euo pipefail
 #   curl -fsSL https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/install.sh | bash
 #
 # 可选环境变量:
-#   SKIP_PATCH=1  跳过华为 E2B SDK patch（sandbox login 功能需要 patch，默认安装）
-#   SKIP_LOGIN=1  只安装核心功能（不含 e2b 依赖和 patch）
+#   SKIP_PATCH=1  跳过华为 E2B SDK patch（数据面功能需要 patch，默认安装）
+#   SKIP_LOGIN=1  只安装控制面功能（不含 e2b 依赖和 patch）
 #   NO_CONFIG=1   跳过安装后的凭证配置询问
 
 SKIP_PATCH="${SKIP_PATCH:-0}"
@@ -32,12 +32,12 @@ if [ "$SKIP_LOGIN" = "1" ]; then
   info "安装 agentsphere-cli（核心功能）..."
   uv tool install --upgrade agentsphere-cli
 else
-  SPEC="agentsphere-cli[login]"
+  SPEC="agentsphere-cli[login,code]"
   if [ "$SKIP_PATCH" = "1" ]; then
     info "安装 $SPEC ..."
     uv tool install --upgrade "$SPEC"
   else
-    info "下载华为 E2B SDK patch（login 需要）..."
+    info "下载华为 E2B SDK patch（数据面功能需要）..."
     TMP_DIR="$(mktemp -d)"
     PATCH_WHL="${TMP_DIR}/agentsphere_e2b_patch-0.2.0-py3-none-any.whl"
     curl -fL -o "$PATCH_WHL" \

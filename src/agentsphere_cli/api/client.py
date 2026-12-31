@@ -104,9 +104,142 @@ class AgentSphereClient:
             raise ApiError("恢复沙箱成功，但响应格式异常：应为 JSON 对象")
         return result
 
+    def show_sandbox(self, sandbox_id: str) -> dict:
+        try:
+            resp = self._client.get(f"/sandboxes/{sandbox_id}")
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code != 200:
+            raise _parse_error(resp)
+        try:
+            result = resp.json()
+        except ValueError as e:
+            raise ApiError("查询沙箱详情成功，但响应不是有效的 JSON") from e
+        if not isinstance(result, dict):
+            raise ApiError("查询沙箱详情成功，但响应格式异常：应为 JSON 对象")
+        return result
+
+    def set_sandbox_timeout(self, sandbox_id: str, timeout: int) -> None:
+        try:
+            resp = self._client.post(
+                f"/sandboxes/{sandbox_id}/timeout", json={"timeout": timeout}
+            )
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code == 204:
+            return
+        raise _parse_error(resp)
+
+    def refresh_sandbox(self, sandbox_id: str, duration: int | None = None) -> None:
+        payload = {"duration": duration} if duration is not None else None
+        try:
+            resp = self._client.post(
+                f"/sandboxes/{sandbox_id}/refreshes", json=payload
+            )
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code == 204:
+            return
+        raise _parse_error(resp)
+
     def delete_sandbox(self, sandbox_id: str) -> None:
         try:
             resp = self._client.delete(f"/sandboxes/{sandbox_id}")
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code == 204:
+            return
+        raise _parse_error(resp)
+
+    def list_templates(self, params: dict | None = None) -> tuple[list[dict], str | None]:
+        try:
+            resp = self._client.get("/v2/templates", params=params)
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code != 200:
+            raise _parse_error(resp)
+        try:
+            items = resp.json()
+        except ValueError as e:
+            raise ApiError("查询模板列表成功，但响应不是有效的 JSON") from e
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise ApiError("查询模板列表成功，但响应格式异常：应为模板数组")
+        return items, resp.headers.get("x-next-token") or None
+
+    def show_template(self, template_id: str) -> dict:
+        try:
+            resp = self._client.get(f"/templates/{template_id}")
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code != 200:
+            raise _parse_error(resp)
+        try:
+            result = resp.json()
+        except ValueError as e:
+            raise ApiError("查询模板详情成功，但响应不是有效的 JSON") from e
+        if not isinstance(result, dict):
+            raise ApiError("查询模板详情成功，但响应格式异常：应为 JSON 对象")
+        return result
+
+    def create_template(self, payload: dict) -> dict:
+        try:
+            resp = self._client.post("/v3/templates", json=payload)
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code != 202:
+            raise _parse_error(resp)
+        try:
+            result = resp.json()
+        except ValueError as e:
+            raise ApiError("创建模板成功，但响应不是有效的 JSON") from e
+        if not isinstance(result, dict):
+            raise ApiError("创建模板成功，但响应格式异常：应为 JSON 对象")
+        return result
+
+    def delete_template(self, template_id: str) -> None:
+        try:
+            resp = self._client.delete(f"/templates/{template_id}")
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code == 204:
+            return
+        raise _parse_error(resp)
+
+    def start_template_build(
+        self, template_id: str, build_id: str, payload: dict
+    ) -> None:
+        try:
+            resp = self._client.post(
+                f"/v2/templates/{template_id}/builds/{build_id}", json=payload
+            )
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code == 202:
+            return
+        raise _parse_error(resp)
+
+    def show_template_build_status(
+        self, template_id: str, build_id: str
+    ) -> dict:
+        try:
+            resp = self._client.get(
+                f"/templates/{template_id}/builds/{build_id}/status"
+            )
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code != 200:
+            raise _parse_error(resp)
+        try:
+            result = resp.json()
+        except ValueError as e:
+            raise ApiError("查询构建状态成功，但响应不是有效的 JSON") from e
+        if not isinstance(result, dict):
+            raise ApiError("查询构建状态成功，但响应格式异常：应为 JSON 对象")
+        return result
+
+    def delete_template_build(self, template_id: str, build_id: str) -> None:
+        try:
+            resp = self._client.delete(f"/templates/{template_id}/builds/{build_id}")
         except httpx.HTTPError as e:
             raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
         if resp.status_code == 204:

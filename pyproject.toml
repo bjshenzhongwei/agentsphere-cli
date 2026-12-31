@@ -18,6 +18,9 @@ dependencies = [
 login = [
     "e2b==2.42.0",
 ]
+code = [
+    "e2b-code-interpreter==2.9.1",
+]
 
 [project.scripts]
 ags = "agentsphere_cli.main:main"
@@ -27,6 +30,7 @@ agentsphere = "agentsphere_cli.main:main"  # Backward-compatible alias
 dev = [
     "pytest>=8.0",
     "e2b==2.42.0",
+    "e2b-code-interpreter==2.9.1",
 ]
 
 [build-system]

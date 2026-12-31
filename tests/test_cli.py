@@ -259,6 +259,51 @@ def test_sandbox_resume_error(isolated_env, monkeypatch):
     assert "sandbox not found" in all_output(result)
 
 
+def test_sandbox_get_json(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/sandboxes/sbx-1"
+        return httpx.Response(
+            200,
+            json={"sandboxID": "sbx-1", "state": "running", "cpuCount": 2},
+        )
+
+    _patch_transport(monkeypatch, handler)
+    result = CliRunner().invoke(cli, ["sandbox", "get", "sbx-1", "-o", "json"])
+    assert result.exit_code == 0, all_output(result)
+    data = json.loads(result.output)["Data"]
+    assert data["sandboxID"] == "sbx-1"
+    assert data["cpuCount"] == 2
+
+
+def test_sandbox_timeout_and_refresh(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(204)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    timeout_result = runner.invoke(
+        cli, ["sandbox", "timeout", "set", "sbx-1", "--timeout", "600"]
+    )
+    assert timeout_result.exit_code == 0, all_output(timeout_result)
+    refresh_result = runner.invoke(
+        cli, ["sandbox", "refresh", "sbx-1", "--duration", "300"]
+    )
+    assert refresh_result.exit_code == 0, all_output(refresh_result)
+    assert calls == [
+        ("/sandboxes/sbx-1/timeout", {"timeout": 600}),
+        ("/sandboxes/sbx-1/refreshes", {"duration": 300}),
+    ]
+
+
 def test_sandbox_list_text_output_with_filters(isolated_env, monkeypatch):
     monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
     monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")

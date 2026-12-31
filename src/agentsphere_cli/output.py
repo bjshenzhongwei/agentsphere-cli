@@ -61,3 +61,7 @@ def emit_json(envelope: dict, jq_expr: str | None = None) -> None:
         print(result)
     else:
         print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def emit_ndjson(record: dict) -> None:
+    print(json.dumps(record, ensure_ascii=False, separators=(",", ":")), flush=True)
