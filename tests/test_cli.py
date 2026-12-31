@@ -151,6 +151,114 @@ def test_sandbox_pause_error(isolated_env, monkeypatch):
     assert "sandbox is not in running state" in all_output(result)
 
 
+def test_sandbox_resume_text_output(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["url"] = str(request.url)
+        captured["body"] = request.content
+        return httpx.Response(201, json=CREATE_RESPONSE)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "resume", "sbx-abc"])
+    assert result.exit_code == 0, all_output(result)
+    assert "sbx-abc" in result.output
+    assert "沙箱恢复成功" in result.output
+    assert "300 秒" in result.output
+    assert captured == {
+        "method": "POST",
+        "url": "https://agentsandbox.example.com/v2/sandboxes/sbx-abc/connect",
+        "body": b'{"timeout":300}',
+    }
+
+
+def test_sandbox_resume_custom_timeout(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = request.content
+        return httpx.Response(200, json=CREATE_RESPONSE)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(
+        cli, ["sandbox", "resume", "sbx-abc", "--timeout", "900"]
+    )
+    assert result.exit_code == 0, all_output(result)
+    assert "900 秒" in result.output
+    assert captured["body"] == b'{"timeout":900}'
+
+
+def test_sandbox_resume_json_output_with_jq(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(201, json=CREATE_RESPONSE)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(
+        cli,
+        [
+            "sandbox",
+            "resume",
+            "sbx-abc",
+            "-o",
+            "json",
+            "--jq",
+            ".Data.state",
+        ],
+    )
+    assert result.exit_code == 0, all_output(result)
+    assert result.output.strip() == "running"
+
+
+def test_sandbox_resume_json_envelope(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(201, json=CREATE_RESPONSE)
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "resume", "sbx-abc", "-o", "json"])
+    assert result.exit_code == 0, all_output(result)
+    envelope = json.loads(result.output)
+    assert envelope["Meta"]["Command"] == "ags sandbox resume"
+    assert envelope["Data"]["sandboxID"] == "sbx-abc"
+    assert envelope["Data"]["state"] == "running"
+    assert envelope["Data"]["timeout"] == 300
+
+
+def test_sandbox_resume_requires_credentials(isolated_env):
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "resume", "sbx-abc"])
+    assert result.exit_code == 2, all_output(result)
+    assert "API Key" in all_output(result)
+
+
+def test_sandbox_resume_error(isolated_env, monkeypatch):
+    monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
+    monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"code": 404, "message": "sandbox not found"})
+
+    _patch_transport(monkeypatch, handler)
+    runner = CliRunner()
+    result = runner.invoke(cli, ["sandbox", "resume", "missing"])
+    assert result.exit_code == 1, all_output(result)
+    assert "sandbox not found" in all_output(result)
+
+
 def test_sandbox_list_text_output_with_filters(isolated_env, monkeypatch):
     monkeypatch.setenv("AGENTSPHERE_API_KEY", "k")
     monkeypatch.setenv("AGENTSPHERE_API_URL", "https://agentsandbox.example.com")

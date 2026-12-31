@@ -83,6 +83,27 @@ class AgentSphereClient:
             return
         raise _parse_error(resp)
 
+    def resume_sandbox(self, sandbox_id: str, timeout: int | None = None) -> dict:
+        payload = {"timeout": timeout} if timeout is not None else None
+        timeout_config = httpx.Timeout(300.0, connect=10.0)
+        try:
+            resp = self._client.post(
+                f"/v2/sandboxes/{sandbox_id}/connect",
+                json=payload,
+                timeout=timeout_config,
+            )
+        except httpx.HTTPError as e:
+            raise ApiError(f"请求 AgentSphere API 失败: {e}") from e
+        if resp.status_code not in {200, 201}:
+            raise _parse_error(resp)
+        try:
+            result = resp.json()
+        except ValueError as e:
+            raise ApiError("恢复沙箱成功，但响应不是有效的 JSON") from e
+        if not isinstance(result, dict):
+            raise ApiError("恢复沙箱成功，但响应格式异常：应为 JSON 对象")
+        return result
+
     def delete_sandbox(self, sandbox_id: str) -> None:
         try:
             resp = self._client.delete(f"/sandboxes/{sandbox_id}")

@@ -4,7 +4,12 @@ import httpx
 import pytest
 
 from agentsphere_cli.api.client import AgentSphereClient
-from agentsphere_cli.api.sandbox import build_create_payload, build_list_params, parse_key_values
+from agentsphere_cli.api.sandbox import (
+    build_create_payload,
+    build_list_params,
+    build_resume_payload,
+    parse_key_values,
+)
 from agentsphere_cli.errors import ApiError, ConfigError
 
 CREATE_RESPONSE = {
@@ -52,6 +57,18 @@ def test_build_create_payload_rejects_bad_timeout():
         build_create_payload("tpl-1", timeout=0)
     with pytest.raises(ConfigError):
         build_create_payload("tpl-1", timeout=1296001)
+
+
+def test_build_resume_payload():
+    assert build_resume_payload() == {"timeout": 300}
+    assert build_resume_payload(600) == {"timeout": 600}
+    assert build_resume_payload(None) == {}
+
+
+@pytest.mark.parametrize("timeout", [0, 1296001])
+def test_build_resume_payload_rejects_bad_timeout(timeout):
+    with pytest.raises(ConfigError):
+        build_resume_payload(timeout)
 
 
 @pytest.mark.parametrize(
@@ -343,3 +360,67 @@ def test_pause_sandbox_state_conflict():
             client.pause_sandbox("sbx-1")
     assert "409" in e.value.message
     assert "sandbox is not in running state" in e.value.message
+
+
+@pytest.mark.parametrize("status_code", [200, 201])
+def test_resume_sandbox_success(status_code):
+    captured = {}
+    response = {
+        "templateID": "tpl-123",
+        "sandboxID": "sbx-1",
+        "clientID": "client-1",
+        "envdAccessToken": "envd-token",
+        "trafficAccessToken": "traffic-token",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["url"] = str(request.url)
+        captured["body"] = request.content
+        return httpx.Response(status_code, json=response)
+
+    with _mock_client(handler) as client:
+        result = client.resume_sandbox("sbx-1", timeout=600)
+
+    assert result == response
+    assert captured == {
+        "method": "POST",
+        "url": "https://agentsandbox.cn-north-4.myhuaweicloud.com/v2/sandboxes/sbx-1/connect",
+        "body": b'{"timeout":600}',
+    }
+
+
+def test_resume_sandbox_without_timeout_omits_body():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = request.content
+        return httpx.Response(200, json={"sandboxID": "sbx-1"})
+
+    with _mock_client(handler) as client:
+        assert client.resume_sandbox("sbx-1") == {"sandboxID": "sbx-1"}
+    assert captured["body"] == b""
+
+
+def test_resume_sandbox_api_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            404,
+            json={"code": 404, "message": "sandbox not found", "error_code": "AgentSphere.0203"},
+        )
+
+    with _mock_client(handler) as client:
+        with pytest.raises(ApiError) as e:
+            client.resume_sandbox("missing")
+    assert "sandbox not found" in e.value.message
+    assert e.value.status_code == 404
+
+
+@pytest.mark.parametrize("body", [b"not json", b"[]"])
+def test_resume_sandbox_rejects_invalid_response(body):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(201, content=body)
+
+    with _mock_client(handler) as client:
+        with pytest.raises(ApiError, match="恢复沙箱成功"):
+            client.resume_sandbox("sbx-1")

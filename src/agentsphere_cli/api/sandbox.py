@@ -13,6 +13,7 @@ MAX_TIMEOUT = 1296000
 MAX_METADATA_ITEMS = 100
 MAX_ENV_ITEMS = 50
 DEFAULT_LIST_LIMIT = 20
+DEFAULT_RESUME_TIMEOUT = 300
 
 
 def parse_key_values(items, option_name: str, max_items: int | None = None) -> dict:
@@ -67,6 +68,14 @@ def build_create_payload(
     if metadata:
         payload["metadata"] = metadata
     return payload
+
+
+def build_resume_payload(timeout: int | None = DEFAULT_RESUME_TIMEOUT) -> dict:
+    if timeout is None:
+        return {}
+    if not 1 <= timeout <= MAX_TIMEOUT:
+        raise ConfigError(f"timeout 需在 1-{MAX_TIMEOUT} 秒之间，当前 {timeout}")
+    return {"timeout": timeout}
 
 
 def build_list_params(

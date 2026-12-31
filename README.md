@@ -50,6 +50,7 @@ irm https://raw.githubusercontent.com/bjshenzhongwei/agentsphere-cli/main/uninst
 - `ags sandbox delete` - 删除一个或多个沙箱实例（DeleteSandbox API）
 - `ags sandbox create` - 基于模板创建沙箱实例（CreateSandbox API）
 - `ags sandbox pause` - 暂停沙箱实例（PauseSandbox API）
+- `ags sandbox resume` - 恢复暂停的沙箱实例（ConnectSandboxV2 API）
 - `ags sandbox login` - 登录沙箱实例，获得交互式终端（基于 E2B SDK PTY，对应 agr instance login；需安装 login 可选依赖）
 
 ## 安装与使用
@@ -105,6 +106,9 @@ uv run ags sandbox create --template <模板ID> -o json --jq '.Data.sandboxID'
 uv run ags sandbox pause <沙箱ID>
 uv run ags sandbox pause <沙箱ID> --no-memory
 
+# 恢复暂停的沙箱，并将存活时长设置为 600 秒
+uv run ags sandbox resume <沙箱ID> --timeout 600
+
 # 登录沙箱实例（交互式终端；需配置数据面网关域名，见下方说明）
 uv run ags sandbox login <沙箱ID>
 uv run ags sandbox login <沙箱ID> --user root --cwd /app
@@ -137,6 +141,12 @@ JSON 输出沿用统一信封，`Data.Items` 为当前页的沙箱数组，`Data
 - `--dry-run` 只显示目标列表，不调用 API，也不要求凭证。
 - 重复的沙箱 ID 只删除一次；批量删除会继续处理其余 ID，并在 `Data` 中返回 `Deleted`、`Failed`、`DeletedIDs`、`NotFoundIDs`、`FailedIDs` 和 `Errors`。
 - 只要存在未忽略的删除失败，命令在输出结果后以退出码 `1` 结束。
+
+### 恢复沙箱说明
+
+`ags sandbox resume SANDBOX_ID` 对应华为云 [连接沙箱（v2）- ConnectSandboxV2](https://support.huaweicloud.com/api-agentsphere/ConnectSandboxV2.html)。暂停的沙箱会恢复运行；如果沙箱已经运行，该接口会刷新存活时间。`--timeout` 指定恢复后的初始存活时长（秒），取值 1-1296000，默认 300。
+
+成功时文本输出显示沙箱 ID、状态和存活时长；使用 `-o json` 时可从 `Data` 读取 API 返回的访问令牌，`--jq '.Data.sandboxID'` 等点路径过滤同样可用。
 
 ### 登录沙箱（login）说明
 

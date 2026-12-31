@@ -7,8 +7,10 @@ import click
 from ..api.client import AgentSphereClient
 from ..api.sandbox import (
     DEFAULT_LIST_LIMIT,
+    DEFAULT_RESUME_TIMEOUT,
     build_create_payload,
     build_list_params,
+    build_resume_payload,
     parse_key_values,
 )
 from ..config import require_credentials, resolve_settings
@@ -359,7 +361,54 @@ def pause(ctx, sandbox_id, memory, api_key, api_url, region, output, jq_expr):
     click.echo(f"  沙箱 ID:  {sandbox_id}")
     if memory is not None:
         click.echo(f"  内存状态: {'保存' if memory else '不保存'}")
-    click.echo("提示: 可通过 ConnectSandbox/ResumeSandbox 恢复已暂停的沙箱。")
+    click.echo("提示: 可通过 ags sandbox resume 恢复已暂停的沙箱。")
+
+
+@sandbox.command("resume")
+@click.argument("sandbox_id")
+@click.option(
+    "--timeout",
+    type=int,
+    default=DEFAULT_RESUME_TIMEOUT,
+    show_default=True,
+    help="恢复后的初始存活时长（秒），取值 1-1296000",
+)
+@click.option("--api-key", default=None, help="AgentSphere API Key（优先级高于环境变量和配置文件）")
+@click.option("--api-url", default=None, help="AgentSphere API 访问地址（优先级高于环境变量和配置文件）")
+@click.option("--region", default=None, help="区域，如 cn-north-4（用于推导 API 地址）")
+@click.option("-o", "--output", type=click.Choice(["text", "json"]), default="text", help="输出格式")
+@click.option("--jq", "jq_expr", default=None, help="对 JSON 输出应用点路径过滤，如 .Data.sandboxID")
+@click.pass_context
+def resume(ctx, sandbox_id, timeout, api_key, api_url, region, output, jq_expr):
+    """恢复暂停的沙箱实例（通过 AgentSphere ConnectSandboxV2 API）。"""
+    payload = build_resume_payload(timeout)
+    with _build_client(ctx, api_key, api_url, region) as client:
+        result = client.resume_sandbox(sandbox_id, timeout=payload.get("timeout"))
+
+    data = dict(result)
+    data["sandboxID"] = sandbox_id
+    data["state"] = "running"
+    data["timeout"] = timeout
+    envelope = build_envelope("ags sandbox resume", data)
+    if output == "json":
+        emit_json(envelope, jq_expr)
+        return
+    if jq_expr:
+        from ..output import query_json
+
+        value = query_json(envelope, jq_expr)
+        click.echo(value)
+        return
+
+    click.echo("沙箱恢复成功。")
+    click.echo(f"  沙箱 ID:    {sandbox_id}")
+    click.echo(f"  状态:       running")
+    click.echo(f"  存活时长:   {timeout} 秒")
+    if result.get("envdAccessToken"):
+        click.echo(f"  Envd 令牌:  {result['envdAccessToken']}")
+    if result.get("trafficAccessToken"):
+        click.echo(f"  流量令牌:   {result['trafficAccessToken']}")
+    click.echo("提示: 令牌可用于访问沙箱，请妥善保存。")
 
 
 def _pump_output(handle, stop) -> None:
